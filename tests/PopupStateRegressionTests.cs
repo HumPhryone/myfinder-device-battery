@@ -485,8 +485,8 @@ static class PopupStateRegressionTests {
                 ringPref.VolumeCollapsed=false;
                 ringPref.HideMainPanelVolume=false;
                 DeviceSettings.UseTransientConfiguration(ringPref);
-                var sA=new AudioAppSession {Key="app:alpha",DisplayName="Alpha Player",EndpointId="speaker",VolumePercent=70,Muted=false,SessionCount=1};
-                var sB=new AudioAppSession {Key="app:beta",DisplayName="Beta Voice",EndpointId="speaker",VolumePercent=50,Muted=true,SessionCount=1};
+                var sA=new AudioAppSession {Key="app:alpha",DisplayName="Alpha Player",EndpointId="speaker",VolumePercent=70,Active=true,PlaybackPeak=.4f,SessionCount=1};
+                var sB=new AudioAppSession {Key="app:beta",DisplayName="Beta Voice",EndpointId="speaker",VolumePercent=50,Active=true,PlaybackPeak=.2f,SessionCount=1};
                 var audio=Audio(60);
                 audio.AppSessionsLoaded=true;
                 audio.AppSessions=new[]{sA,sB};

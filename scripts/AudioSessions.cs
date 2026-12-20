@@ -21,6 +21,7 @@ namespace AtkBattery {
         [DataMember(Order = 8, EmitDefaultValue = false)] public string EndpointName;
         [DataMember(Order = 9, EmitDefaultValue = false)] public string RoutedEndpointId;
         [DataMember(Order = 10, EmitDefaultValue = false)] public uint[] ProcessIds;
+        [DataMember(Order = 11, EmitDefaultValue = false)] public float PlaybackPeak;
     }
 
     internal sealed class RawAudioSession {
@@ -33,6 +34,7 @@ namespace AtkBattery {
         internal int VolumePercent;
         internal bool Muted;
         internal bool Active;
+        internal float PlaybackPeak;
         internal bool IsSystemSounds;
     }
 
@@ -200,6 +202,7 @@ namespace AtkBattery {
         static readonly Guid SessionManager2InterfaceId = new Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F");
         const uint ProcessQueryLimitedInformation = 0x1000;
         const int AudioSessionStateActive = 1;
+        const int AudioSessionStateInactive = 0;
 
         [DllImport("kernel32.dll", SetLastError = true)]
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
@@ -279,11 +282,22 @@ namespace AtkBattery {
             [PreserveSig] int GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
         }
 
+        [ComImport, Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IAudioMeterInformation {
+            [PreserveSig] int GetPeakValue(out float peak);
+        }
+
+        static float ReadPlaybackPeak(object sessionControl) {
+            var meter = sessionControl as IAudioMeterInformation;
+            float peak;
+            return meter != null && meter.GetPeakValue(out peak) >= 0 && peak > 0f && peak <= 1f ? peak : 0f;
+        }
+
         public static AudioReading ReadWithSessions() {
             return OnAudioThread(delegate {
                 using (var session = new AudioSession()) {
                     var result = ReadCore(session);
-                    PopulateActiveSessions(session, result);
+                    PopulateAppSessions(session, result);
                     result.OperationSucceeded = !result.HasOperationalError;
                     return result;
                 }
@@ -321,7 +335,7 @@ namespace AtkBattery {
                 using (var session = new AudioSession()) {
                     AudioReading before = ReadCore(session);
                     if (!IsActiveRenderEndpoint(before, expectedEndpointId)) {
-                        PopulateActiveSessions(session, before);
+                        PopulateAppSessions(session, before);
                         before.Error = AddError(before.Error, "默认输出设备已改变，未调整应用音量。");
                         before.OperationSucceeded = false;
                         return before;
@@ -330,7 +344,7 @@ namespace AtkBattery {
                     string applyError;
                     bool ok = ApplySessionMutation(session, expectedEndpointId, sessionKey, percent, null, out matched, out applyError);
                     AudioReading after = ReadCore(session);
-                    PopulateActiveSessions(session, after);
+                    PopulateAppSessions(session, after);
                     if (!ok) {
                         after.Error = AddError(after.Error, applyError ?? "调整应用音量失败。");
                         after.OperationSucceeded = false;
@@ -353,7 +367,7 @@ namespace AtkBattery {
                 using (var session = new AudioSession()) {
                     AudioReading before = ReadCore(session);
                     if (!IsActiveRenderEndpoint(before, expectedEndpointId)) {
-                        PopulateActiveSessions(session, before);
+                        PopulateAppSessions(session, before);
                         before.Error = AddError(before.Error, "默认输出设备已改变，未更改应用静音状态。");
                         before.OperationSucceeded = false;
                         return before;
@@ -362,7 +376,7 @@ namespace AtkBattery {
                     string applyError;
                     bool ok = ApplySessionMutation(session, expectedEndpointId, sessionKey, null, mute, out matched, out applyError);
                     AudioReading after = ReadCore(session);
-                    PopulateActiveSessions(session, after);
+                    PopulateAppSessions(session, after);
                     if (!ok) {
                         after.Error = AddError(after.Error, applyError ?? "更改应用静音失败。");
                         after.OperationSucceeded = false;
@@ -386,7 +400,7 @@ namespace AtkBattery {
                 using (var session = new AudioSession()) {
                     AudioReading before = ReadCore(session);
                     if (normalizedTarget != null && !IsActiveRenderEndpoint(before, normalizedTarget)) {
-                        PopulateActiveSessions(session, before);
+                        PopulateAppSessions(session, before);
                         before.Error = AddError(before.Error, "所选音频输出设备已断开或不可用。");
                         before.OperationSucceeded = false;
                         return before;
@@ -394,7 +408,7 @@ namespace AtkBattery {
 
                     var targetPids = CollectMatchingSessionPids(session, before, sourceEndpointId, sessionKey);
                     if (targetPids.Count == 0) {
-                        PopulateActiveSessions(session, before);
+                        PopulateAppSessions(session, before);
                         before.SessionNotice = "该应用当前未发声，无法立即切换输出。";
                         before.OperationSucceeded = !before.HasOperationalError;
                         return before;
@@ -404,7 +418,7 @@ namespace AtkBattery {
                     int lastHr = 0;
                     using (var policy = AppAudioPolicy.TryCreate()) {
                         if (policy == null || !policy.Available) {
-                            PopulateActiveSessions(session, before);
+                            PopulateAppSessions(session, before);
                             before.Error = AddError(before.Error, "当前 Windows 版本不支持按应用独立路由音频。");
                             before.OperationSucceeded = false;
                             return before;
@@ -423,7 +437,7 @@ namespace AtkBattery {
                     }
 
                     AudioReading after = ReadCore(session);
-                    PopulateActiveSessions(session, after);
+                    PopulateAppSessions(session, after);
                     if (appliedCount == 0) {
                         string reason = lastHr == AppAudioPolicy.HrAccessDenied
                             ? "该应用以管理员权限运行，Windows 拒绝修改其音频输出。"
@@ -464,10 +478,10 @@ namespace AtkBattery {
                 }
             }
             for (int e = 0; e < endpointsToScan.Count; e++) {
-                var raw = EnumerateActiveRawSessions(audioSession, endpointsToScan[e]);
+                var raw = EnumerateRawSessions(audioSession, endpointsToScan[e]);
                 for (int i = 0; i < raw.Count; i++) {
                     var item = raw[i];
-                    if (item == null || item.ProcessId == 0 || !item.Active || item.IsSystemSounds) continue;
+                    if (item == null || item.ProcessId == 0 || item.IsSystemSounds) continue;
                     string key = BuildSessionGroupKey(item.ExecutablePath, item.GroupingParam, item.ProcessId, item.SessionIdentifier);
                     if (String.Equals(key, targetKey, StringComparison.OrdinalIgnoreCase) && seenPids.Add(item.ProcessId)) {
                         pids.Add(item.ProcessId);
@@ -482,7 +496,7 @@ namespace AtkBattery {
             return pids;
         }
 
-        static void PopulateActiveSessions(AudioSession session, AudioReading reading) {
+        static void PopulateAppSessions(AudioSession session, AudioReading reading) {
             if (reading == null) return;
             reading.AppSessions = new AudioAppSession[0];
             reading.AppSessionsLoaded = true;
@@ -504,9 +518,9 @@ namespace AtkBattery {
                 for (int e = 0; e < endpointOrder.Count && e < 16; e++) {
                     string epId = endpointOrder[e];
                     string epName = FindRenderEndpointName(reading, epId);
-                    var raw = EnumerateActiveRawSessions(session, epId);
+                    var raw = EnumerateRawSessions(session, epId);
                     if (raw.Count == 0) continue;
-                    var grouped = AggregateActiveSessions(raw, epId);
+                    var grouped = AggregateAppSessions(raw, epId);
                     for (int i = 0; i < grouped.Length; i++) {
                         var g = grouped[i];
                         if (g == null || String.IsNullOrEmpty(g.Key)) continue;
@@ -522,10 +536,13 @@ namespace AtkBattery {
                             seenKeys[g.Key] = g;
                             merged.Add(g);
                         } else {
-                            // Prefer the session currently playing on its explicitly routed endpoint.
                             bool gMatchesRoute = !String.IsNullOrEmpty(g.RoutedEndpointId) && SameId(g.RoutedEndpointId, g.EndpointId);
                             bool existingMatchesRoute = !String.IsNullOrEmpty(existing.RoutedEndpointId) && SameId(existing.RoutedEndpointId, existing.EndpointId);
-                            if (gMatchesRoute && !existingMatchesRoute) {
+                            bool gPlaying = g.PlaybackPeak > 0f;
+                            bool existingPlaying = existing.PlaybackPeak > 0f;
+                            bool replace = gPlaying != existingPlaying ? gPlaying :
+                                (g.Active != existing.Active ? g.Active : gMatchesRoute && !existingMatchesRoute);
+                            if (replace) {
                                 int idx = merged.IndexOf(existing);
                                 if (idx >= 0) merged[idx] = g;
                                 seenKeys[g.Key] = g;
@@ -541,7 +558,7 @@ namespace AtkBattery {
             reading.AppSessions = merged.ToArray();
         }
 
-        static List<RawAudioSession> EnumerateActiveRawSessions(AudioSession audioSession, string endpointId) {
+        static List<RawAudioSession> EnumerateRawSessions(AudioSession audioSession, string endpointId) {
             var list = new List<RawAudioSession>();
             IMMDevice device = null;
             object mgrObj = null;
@@ -564,8 +581,8 @@ namespace AtkBattery {
                         if (ctrl2 == null || simpleVol == null) continue;
 
                         int state;
-                        if (ctrl2.GetState(out state) < 0 || state != AudioSessionStateActive) continue;
-                        // S_OK (0) means this is the Windows System Sounds session -> skip for clean app-only active list
+                        if (ctrl2.GetState(out state) < 0 || (state != AudioSessionStateActive && state != AudioSessionStateInactive)) continue;
+                        // S_OK (0) identifies the Windows System Sounds session.
                         if (ctrl2.IsSystemSoundsSession() == 0) continue;
 
                         uint pid;
@@ -582,6 +599,8 @@ namespace AtkBattery {
                         if (simpleVol.GetMasterVolume(out scalar) < 0) scalar = 1f;
                         bool muted;
                         if (simpleVol.GetMute(out muted) < 0) muted = false;
+                        bool active = state == AudioSessionStateActive;
+                        float playbackPeak = active && !muted && scalar > 0f ? ReadPlaybackPeak(ctrlObj) : 0f;
 
                         string exePath = ResolveRuntimeExecutablePath(pid, rawIconPath, sessionId);
                         string fileDesc = ReadFileDescriptionSafe(exePath);
@@ -595,7 +614,8 @@ namespace AtkBattery {
                             FileDescription = fileDesc,
                             VolumePercent = ScalarToVolumePercent(scalar),
                             Muted = muted,
-                            Active = true,
+                            Active = active,
+                            PlaybackPeak = playbackPeak,
                             IsSystemSounds = false
                         });
                     } catch (Exception ex) {
@@ -648,7 +668,7 @@ namespace AtkBattery {
                         if (ctrl2 == null || simpleVol == null) continue;
 
                         int state;
-                        if (ctrl2.GetState(out state) < 0 || state != AudioSessionStateActive) continue;
+                        if (ctrl2.GetState(out state) < 0 || (state != AudioSessionStateActive && state != AudioSessionStateInactive)) continue;
                         if (ctrl2.IsSystemSoundsSession() == 0) continue;
 
                         uint pid;
@@ -909,7 +929,7 @@ namespace AtkBattery {
             return SanitizeSessionName(b + suffix);
         }
 
-        internal static AudioAppSession[] AggregateActiveSessions(IList<RawAudioSession> rawSessions, string endpointId) {
+        internal static AudioAppSession[] AggregateAppSessions(IList<RawAudioSession> rawSessions, string endpointId) {
             if (rawSessions == null || rawSessions.Count == 0) return new AudioAppSession[0];
             var map = new Dictionary<string, AudioAppSession>(StringComparer.OrdinalIgnoreCase);
             var primaryDescByKey = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -918,7 +938,8 @@ namespace AtkBattery {
             var order = new List<AudioAppSession>();
             for (int i = 0; i < rawSessions.Count; i++) {
                 var item = rawSessions[i];
-                if (item == null || !item.Active || item.IsSystemSounds) continue;
+                if (item == null || item.IsSystemSounds) continue;
+                float playbackPeak = item.Active && !item.Muted && item.VolumePercent > 0 ? item.PlaybackPeak : 0f;
                 string key = BuildSessionGroupKey(item.ExecutablePath, item.GroupingParam, item.ProcessId, item.SessionIdentifier);
                 string friendly = ResolveFriendlySessionName(item.RawDisplayName, item.FileDescription, item.ExecutablePath, item.ProcessId);
                 string cleanDesc = SanitizeSessionName(item.FileDescription);
@@ -930,7 +951,8 @@ namespace AtkBattery {
                         ExecutablePath = item.ExecutablePath ?? "",
                         VolumePercent = Math.Max(0, Math.Min(100, item.VolumePercent)),
                         Muted = item.Muted,
-                        Active = true,
+                        Active = item.Active,
+                        PlaybackPeak = playbackPeak,
                         SessionCount = 1,
                         EndpointId = endpointId ?? ""
                     };
@@ -944,8 +966,10 @@ namespace AtkBattery {
                 } else {
                     group.SessionCount++;
                     if (item.VolumePercent > group.VolumePercent) group.VolumePercent = Math.Max(0, Math.Min(100, item.VolumePercent));
-                    // Group is muted only if every active session in the group is muted
+                    // Group is muted only if every session in the group is muted.
                     group.Muted = group.Muted && item.Muted;
+                    group.Active = group.Active || item.Active;
+                    group.PlaybackPeak = Math.Max(group.PlaybackPeak, playbackPeak);
                     if (String.IsNullOrEmpty(group.ExecutablePath) && !String.IsNullOrEmpty(item.ExecutablePath)) {
                         group.ExecutablePath = item.ExecutablePath;
                     }

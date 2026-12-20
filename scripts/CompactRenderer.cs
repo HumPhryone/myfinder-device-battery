@@ -884,7 +884,7 @@ namespace AtkBatteryTray {
                 Highlight(g,layout.InlineRefreshRect,PopupPages.VolumeMixerRefreshId,feedback,dark,6);
                 DrawLabel(g,"刷新",layout.InlineRefreshRect,VisualDesign.SubtitleFontSize,false,Muted(dark),StringAlignment.Center);
             }
-            if(layout.InlineTotal==0||layout.InlineRows.Count==0){
+            if(layout.InlineRows.Count==0){
                 var empty=layout.InlineEmptyRect;
                 if(empty.Height>0)DrawLabel(g,layout.InlineLoaded?"暂无正在发声的应用":"正在读取应用…",empty,VisualDesign.SubtitleFontSize,false,Muted(dark),StringAlignment.Center);
             }else{
@@ -928,20 +928,11 @@ namespace AtkBatteryTray {
                     using(var pen=new Pen(fillColor,1.1f))g.DrawEllipse(pen,knob);
                     if(feedback.KeyboardFocus==sliderId)FocusRing(g,row,Blue(dark),7);
                 }
-                if(layout.InlineMaximumScroll>0){
-                    var previous=layout.InlinePageButton(false);var next=layout.InlinePageButton(true);
-                    if(layout.InlineStart>0){
-                        Highlight(g,previous,PopupPages.InlinePreviousId,feedback,dark,6);
-                        DrawSymbol(g,"back",VisualDesign.CenteredRect(previous,12,12),Fg(dark));
-                    }
-                    if(layout.InlineEnd<layout.InlineTotal){
-                        Highlight(g,next,PopupPages.InlineNextId,feedback,dark,6);
-                        DrawSymbol(g,"chevron",VisualDesign.CenteredRect(next,12,12),Fg(dark));
-                    }
-                    var range=new RectangleF(previous.Right,previous.Top,next.Left-previous.Right,previous.Height);
-                    DrawLabel(g,(layout.InlineStart+1)+"–"+layout.InlineEnd+" / "+layout.InlineTotal,range,VisualDesign.SubtitleFontSize,false,Muted(dark),StringAlignment.Center);
-                }
             }
+            Highlight(g,layout.InlineMoreRect,PopupPages.VolumeMixerMoreId,feedback,dark,6);
+            var more=layout.InlineMoreRect;
+            DrawLabel(g,Localization.T("popup.mixer.more_apps","更多应用"),new RectangleF(more.X+4,more.Y,more.Width-24,more.Height),VisualDesign.SubtitleFontSize,false,Muted(dark),StringAlignment.Near);
+            DrawSymbol(g,"chevron",VisualDesign.CenteredRect(new RectangleF(more.Right-24,more.Y,24,more.Height),12,12),Muted(dark));
         }
         public static void Paint(Graphics g,BatteryReading current,BatteryReading lastGood,string error,bool busy,DpiConfig dpi,string dpiError,bool dpiBusy,bool dark,HeadsetReading headset,AudioReading audio,float openProgress=1,int hoverStage=-1,bool hoverRefresh=false,float headsetProgress=1,int hoverAudio=-1,PanelFeedback feedback=null,bool hoverSettings=false,float batteryProgress=1) {
             if(g==null)return;

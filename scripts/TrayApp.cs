@@ -290,10 +290,6 @@ namespace AtkBatteryTray {
                 if(IsInlineAppVolumeOpen){
                     var layout=MainWireless();var point=PanelPoint(e.Location);
                     if(layout.InlineAppsRect.Contains(point)){
-                        if(layout.InlineMaximumScroll>0){
-                            ScrollInlineApps(layout,e.Delta<0?1:-1);
-                            return;
-                        }
                         var controls=ControlsForPage();var hit=PopupPages.Hit(controls,point);
                         if(hit!=null&&hit.Id>=PopupPages.SessionMuteIdBase&&hit.Id<PopupPages.SessionMuteIdBase+PopupPages.MaxSessionControls){
                             int sliderId=PopupPages.SessionSliderIdBase+(hit.Id-PopupPages.SessionMuteIdBase);
@@ -356,13 +352,6 @@ namespace AtkBatteryTray {
         }
         Rectangle PanelWorkArea {get{return updatedAnchor.HasValue?updatedAnchor.Value.WorkArea:TrayPanelPlacement.WorkingArea(Screen.FromPoint(anchor));}}
         void ClearPanelPointer(){CancelPointerInteraction();HidePointerTip();hoverAction=-1;hoverStage=-1;hoverAudio=-1;hoverRefresh=false;hoverSettings=false;Cursor=Cursors.Default;}
-        void ScrollInlineApps(WirelessLayout layout,int delta){
-            if(draggingSessionVolume)return;
-            int next=Math.Max(0,Math.Min(layout.InlineMaximumScroll,layout.InlineStart+delta));
-            if(next==layout.InlineStart)return;
-            ClearPanelPointer();navigation.InlineAppScroll=next;
-            ReconcileKeyboardFocus(ControlsForPage());AccessibilityNotifyClients(AccessibleEvents.Reorder,-1);Invalidate();
-        }
         string GridControlKey(WirelessLayout layout){
             var key=new StringBuilder();
             foreach(var group in layout.Grid.Groups){
@@ -373,8 +362,7 @@ namespace AtkBatteryTray {
             return key.ToString();
         }
         WirelessLayout MainWireless(){
-            var layout=WirelessLayout.Build(owner,navigation.DeviceScroll,(int)(PanelWorkArea.Height/dpiScale)-24,false,gridControlScroll,true,navigation.InlineAppScroll);
-            navigation.InlineAppScroll=layout.InlineStart;
+            var layout=WirelessLayout.Build(owner,navigation.DeviceScroll,(int)(PanelWorkArea.Height/dpiScale)-24,false,gridControlScroll,true);
             if(layout.Grid!=null){
                 string key=GridControlKey(layout);
                 if(key!=gridControlKey){if(gridControlKey!=null)ClearPanelPointer();gridControlKey=key;layout.Grid.ScrollTo(0);gridFocusNeedsReveal=true;}
@@ -430,13 +418,8 @@ namespace AtkBatteryTray {
             int id=control.Id;
             if(control.DeviceKey=="empty"){if(!owner.GenericScanning)OpenControlCenterAndClose(ControlCenterPage.Devices);return;}
             if(id==241){CancelPointerInteraction();owner.SetVolumeCollapsed(!DeviceSettings.Current.VolumeCollapsed);return;}
-            if(id==PopupPages.VolumeMixerEntryId){Go(PopupPage.VolumeMixer);owner.RefreshAudioSessions();return;}
+            if(id==PopupPages.VolumeMixerEntryId||id==PopupPages.VolumeMixerMoreId){Go(PopupPage.VolumeMixer);owner.RefreshAudioSessions();return;}
             if(id==PopupPages.VolumeMixerRefreshId){owner.RefreshAudioSessions();return;}
-            if(id==PopupPages.InlinePreviousId||id==PopupPages.InlineNextId){
-                var layout=MainWireless();
-                ScrollInlineApps(layout,id==PopupPages.InlinePreviousId?-layout.InlineRows.Count:layout.InlineRows.Count);
-                return;
-            }
             if(id>=PopupPages.SessionSliderIdBase&&id<PopupPages.SessionMuteIdBase&&!String.IsNullOrEmpty(control.SessionKey)){
                 if(SessionEndpointAvailable(control.EndpointId))owner.ToggleAppSessionMute(control.EndpointId,control.SessionKey,!control.SessionMuted);
                 return;
@@ -971,7 +954,7 @@ namespace AtkBatteryTray {
             visible.Append('|').Append(preferences.MouseAlias).Append('|').Append(preferences.HeadsetAlias).Append('|').Append(preferences.Theme).Append('|').Append(preferences.ThemeStyle).Append('|').Append(preferences.FontSize).Append('|').Append(preferences.TraySource).Append('|').Append(preferences.TrayDeviceId).Append('|').Append(preferences.LowBatteryNotifications).Append('|').Append(preferences.WarningThreshold).Append('|').Append(preferences.RememberReadings).Append('|').Append(preferences.ReducedMotion).Append('|').Append(preferences.BackgroundSeconds);
             visible.Append('|').Append(preferences.VolumeCollapsed).Append('|').Append(preferences.InlineAppVolume).Append('|').Append(preferences.HideMainPanelVolume);
             visible.Append('|').Append(preferences.PanelLayout);
-            visible.Append('|').Append(gridControlScroll).Append('|').Append(navigation.InlineAppScroll);
+            visible.Append('|').Append(gridControlScroll);
             visible.Append('|').Append(preferences.AutoCheckUpdates).Append('|').Append(preferences.ShowUpdateBadge).Append('|').Append(preferences.IncludeBetaUpdates).Append('|').Append(owner.UpdateStatus).Append('|').Append(owner.UpdateDotColor.ToArgb()).Append('|').Append(preferences.CheckFeedbackReplies).Append('|').Append(owner.FeedbackReplies.Store.Unread);
             visible.Append('|').Append(preferences.AutoDetectMoreDevices).Append('|').Append(preferences.DpiControlEnabled).Append('|').Append(owner.IsProbeToggleBusy).Append('|').Append(owner.IsFamilyOpBusy).Append('|').Append(owner.StoppedFamilyDeviceCount).Append('|').Append(owner.EnablingFamilyKey).Append('|').Append(updatedNotice);
             visible.Append('|').Append(preferences.TrayIconStyle);
@@ -979,6 +962,7 @@ namespace AtkBatteryTray {
             if(owner.Audio!=null)visible.Append('|').Append(owner.Audio.OutputVolumePercent).Append('|').Append(owner.Audio.VolumeEndpointId);
             if(preferences.DeviceCustomDpiStages!=null&&preferences.DeviceCustomDpiStages.Count>0)foreach(var kv in preferences.DeviceCustomDpiStages)visible.Append('|').Append(kv.Key).Append('=').Append(kv.Value==null?"":String.Join(",",kv.Value));
             if((navigation.Page==PopupPage.VolumeMixer||IsInlineAppVolumeOpen)&&owner.Audio!=null) {
+                if(IsInlineAppVolumeOpen)foreach(var app in WirelessLayout.InlineSessionsFor(owner))visible.Append("|playing:").Append(app.Key);
                 visible.Append("|sessLoaded:").Append(owner.Audio.AppSessionsLoaded).Append('|').Append(owner.Audio.SessionNotice).Append('|').Append(owner.Audio.Devices==null?0:owner.Audio.Devices.Length);
                 if(owner.Audio.AppSessions!=null)foreach(var s in owner.Audio.AppSessions)if(s!=null)visible.Append('|').Append(s.Key).Append(':').Append(s.DisplayName).Append(':').Append(s.ExecutablePath).Append(':').Append(s.EndpointId).Append(':').Append(s.RoutedEndpointId).Append(':').Append(owner.DesiredSessionVolume(s.Key)??s.VolumePercent).Append(':').Append(owner.DesiredSessionMute(s.Key)??s.Muted).Append(':').Append(s.SessionCount);
             }

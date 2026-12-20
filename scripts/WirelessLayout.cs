@@ -131,14 +131,8 @@ namespace AtkBatteryTray {
         internal bool AllHidden;
         internal bool InlineApps;
         internal bool InlineLoaded;
-        internal int InlineStart, InlineTotal;
-        internal int InlineEnd {get{return InlineStart+InlineRows.Count;}}
-        internal int InlineMaximumScroll {get{return InlineTotal-InlineRows.Count;}}
         internal float InlineAppsTop, InlineAppsBottom;
-        internal RectangleF InlineHeaderRect, InlineHeaderTextRect, InlineRefreshRect, InlineEmptyRect, InlinePagerRect;
-        internal RectangleF InlinePageButton(bool next) {
-            return new RectangleF(next?InlinePagerRect.Right-30f:InlinePagerRect.Left,InlinePagerRect.Y,30f,InlinePagerRect.Height);
-        }
+        internal RectangleF InlineHeaderRect, InlineHeaderTextRect, InlineRefreshRect, InlineEmptyRect, InlineMoreRect;
         internal readonly List<InlineAppRow> InlineRows = new List<InlineAppRow>();
         internal sealed class InlineAppRow {
             internal AudioAppSession Session;
@@ -154,19 +148,27 @@ namespace AtkBatteryTray {
         internal Size Size {get{return new Size(VisualDesign.PanelWidth,(int)Footer+VisualDesign.FooterHeight+(ReaderNotice?ReaderNoticeHeight:0));}}
         internal const float InlineAppRowHeight=54f;
         internal const float InlineAppHeaderHeight=26f;
-        internal const float InlineAppPagerHeight=26f;
+        internal const float InlineAppMoreHeight=26f;
         internal const float InlineAppEmptyHeight=32f;
         internal const float InlineAppPadding=6f;
-        static float InlineAppSectionHeight(int visible,int total) {
-            float body=total==0?InlineAppEmptyHeight:visible*InlineAppRowHeight+(visible<total?InlineAppPagerHeight:0);
-            return InlineAppPadding+InlineAppHeaderHeight+body+InlineAppPadding;
+        static float InlineAppSectionHeight(int visible) {
+            float body=visible==0?InlineAppEmptyHeight:visible*InlineAppRowHeight;
+            return InlineAppPadding+InlineAppHeaderHeight+body+InlineAppMoreHeight+InlineAppPadding;
         }
         internal static List<AudioAppSession> InlineSessionsFor(TrayContext owner) {
             var list=new List<AudioAppSession>();
             if(owner==null||owner.Audio==null||owner.Audio.AppSessions==null)return list;
             foreach(var session in owner.Audio.AppSessions) {
-                if(session==null||String.IsNullOrEmpty(session.Key))continue;
+                if(session==null||String.IsNullOrEmpty(session.Key)||!session.Active||session.Muted||session.VolumePercent<=0||!(session.PlaybackPeak>0f))continue;
                 list.Add(session);
+            }
+            if(list.Count>3) {
+                var ranked=list.ToArray();
+                Array.Sort(ranked,delegate(AudioAppSession a,AudioAppSession b){
+                    int byPeak=b.PlaybackPeak.CompareTo(a.PlaybackPeak);
+                    return byPeak!=0?byPeak:StringComparer.OrdinalIgnoreCase.Compare(a.Key,b.Key);
+                });
+                list.RemoveAll(delegate(AudioAppSession s){return s!=ranked[0]&&s!=ranked[1]&&s!=ranked[2];});
             }
             return list;
         }
@@ -174,7 +176,7 @@ namespace AtkBatteryTray {
             var pref=DeviceSettings.Current;
             return owner!=null&&pref!=null&&pref.InlineAppVolume&&!pref.HideMainPanelVolume&&owner.AudioControlsAvailable&&!VisualDesign.GridLayout;
         }
-        internal static WirelessLayout Build(TrayContext owner,int offset,int maximumHeight,bool includeHidden=false,int controlOffset=0,bool includeInlineAppVolume=false,int inlineScroll=0) {
+        internal static WirelessLayout Build(TrayContext owner,int offset,int maximumHeight,bool includeHidden=false,int controlOffset=0,bool includeInlineAppVolume=false) {
             var layout=new WirelessLayout();if(owner==null)return layout;
             var pref=DeviceSettings.Current??new AudioBindings();var now=owner.ClockNow;
             var wirelessDevices=owner.WirelessDevices??new WirelessDevice[0];
@@ -182,10 +184,9 @@ namespace AtkBatteryTray {
             layout.InlineApps=includeInlineAppVolume&&CanShowInlineAppVolume(owner);
             layout.InlineLoaded=owner.Audio!=null&&owner.Audio.AppSessionsLoaded;
             var inlineSessions=layout.InlineApps?InlineSessionsFor(owner):null;
-            layout.InlineTotal=inlineSessions==null?0:inlineSessions.Count;
             float inlineGap=layout.InlineApps&&!VisualDesign.RingLayout?VisualDesign.DeviceGap:0f;
             // Keep room for app controls before filling the remaining space with device cards.
-            float inlineReserve=layout.InlineApps?InlineAppSectionHeight(Math.Min(3,layout.InlineTotal),layout.InlineTotal)+inlineGap:0f;
+            float inlineReserve=layout.InlineApps?InlineAppSectionHeight(inlineSessions.Count)+inlineGap:0f;
             layout.ReaderNotice=owner.ReaderFailureVisible;
             if(layout.ReaderNotice)maximumHeight-=ReaderNoticeHeight;
             if(owner.NativeMousePresent){
@@ -267,18 +268,14 @@ namespace AtkBatteryTray {
             if(layout.InlineApps) {
                 layout.InlineAppsTop=layout.VolumeRect.Bottom+inlineGap;
                 float available=maximumHeight-layout.InlineAppsTop-VisualDesign.MainFooterGap-VisualDesign.FooterHeight;
-                int visible=Math.Min(PopupPages.MaxSessionControls,layout.InlineTotal);
-                if(visible>0&&(visible<layout.InlineTotal||InlineAppSectionHeight(visible,layout.InlineTotal)>available)) {
-                    float rowSpace=available-InlineAppSectionHeight(0,layout.InlineTotal);
-                    visible=Math.Min(visible,Math.Max(1,(int)Math.Floor(rowSpace/InlineAppRowHeight)));
-                }
-                layout.InlineStart=Math.Max(0,Math.Min(inlineScroll,layout.InlineTotal-visible));
-                layout.InlineAppsBottom=layout.InlineAppsTop+InlineAppSectionHeight(visible,layout.InlineTotal);
+                int visible=inlineSessions.Count;
+                while(visible>1&&InlineAppSectionHeight(visible)>available)visible--;
+                layout.InlineAppsBottom=layout.InlineAppsTop+InlineAppSectionHeight(visible);
                 layout.InlineHeaderRect=new RectangleF(8f,layout.InlineAppsTop+InlineAppPadding,VisualDesign.PanelWidth-16f,InlineAppHeaderHeight);
                 layout.InlineHeaderTextRect=new RectangleF(32f,layout.InlineHeaderRect.Y+3f,VisualDesign.PanelWidth-88f,InlineAppHeaderHeight-4f);
                 layout.InlineRefreshRect=new RectangleF(VisualDesign.PanelWidth-52f,layout.InlineHeaderRect.Y+1f,42f,InlineAppHeaderHeight-2f);
                 float rowTop=layout.InlineHeaderRect.Bottom;
-                for(int i=layout.InlineStart;i<layout.InlineStart+visible;i++) {
+                for(int i=0;i<visible;i++) {
                     var session=inlineSessions[i];
                     var row=new InlineAppRow {Session=session,Rect=new RectangleF(8f,rowTop,VisualDesign.PanelWidth-16f,InlineAppRowHeight)};
                     int? desired=owner.DesiredSessionVolume(session.Key);
@@ -288,11 +285,11 @@ namespace AtkBatteryTray {
                     layout.InlineRows.Add(row);
                     rowTop+=InlineAppRowHeight;
                 }
-                if(layout.InlineTotal==0) {
+                if(visible==0) {
                     layout.InlineEmptyRect=new RectangleF(8f,rowTop,VisualDesign.PanelWidth-16f,InlineAppEmptyHeight);
-                }else if(layout.InlineMaximumScroll>0) {
-                    layout.InlinePagerRect=new RectangleF(8f,rowTop,VisualDesign.PanelWidth-16f,InlineAppPagerHeight);
+                    rowTop=layout.InlineEmptyRect.Bottom;
                 }
+                layout.InlineMoreRect=new RectangleF(8f,rowTop,VisualDesign.PanelWidth-16f,InlineAppMoreHeight);
                 layout.Footer=layout.InlineAppsBottom+VisualDesign.MainFooterGap;
             }else layout.Footer=layout.VolumeRect.Bottom+VisualDesign.MainFooterGap;
             return layout;

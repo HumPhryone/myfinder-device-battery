@@ -41,10 +41,10 @@ static class VolumeMixerTests {
     }
 
     static void SessionAggregationAndSanitization() {
-        // 1. Multi-tab browser sessions aggregate by executable path, active-only filter excludes inactive & system sounds
+        // Multi-tab browser sessions aggregate by executable path and retain inactive applications.
         var raw = new List<RawAudioSession> {
-            new RawAudioSession { ProcessId = 101, ExecutablePath = @"C:\Program Files\Google\Chrome\Application\chrome.exe", FileDescription = "Google Chrome", VolumePercent = 40, Muted = false, Active = true },
-            new RawAudioSession { ProcessId = 102, ExecutablePath = @"c:\program files\google\chrome\application\chrome.exe", FileDescription = "Google Chrome", VolumePercent = 75, Muted = true, Active = true },
+            new RawAudioSession { ProcessId = 101, ExecutablePath = @"C:\Program Files\Google\Chrome\Application\chrome.exe", FileDescription = "Google Chrome", VolumePercent = 40, Muted = false, Active = true, PlaybackPeak = .3f },
+            new RawAudioSession { ProcessId = 102, ExecutablePath = @"c:\program files\google\chrome\application\chrome.exe", FileDescription = "Google Chrome", VolumePercent = 75, Muted = true, Active = true, PlaybackPeak = .8f },
             new RawAudioSession { ProcessId = 200, ExecutablePath = @"D:\Music\cloudmusic.exe", RawDisplayName = "网易云音乐\u202E\r\n", VolumePercent = 62, Muted = false, Active = true },
             new RawAudioSession { ProcessId = 300, ExecutablePath = @"C:\Apps\discord.exe", FileDescription = "Discord", VolumePercent = 90, Muted = true, Active = true },
             new RawAudioSession { ProcessId = 301, ExecutablePath = @"C:\Apps\discord.exe", FileDescription = "Discord", VolumePercent = 85, Muted = true, Active = true },
@@ -52,12 +52,14 @@ static class VolumeMixerTests {
             new RawAudioSession { ProcessId = 0, RawDisplayName = "System Sounds", VolumePercent = 50, Muted = false, Active = true, IsSystemSounds = true }
         };
 
-        var grouped = AudioControl.AggregateActiveSessions(raw, "ep-headset");
-        Check(grouped.Length == 3, "aggregates active app sessions and excludes inactive + system sounds (got " + grouped.Length + ")");
+        var grouped = AudioControl.AggregateAppSessions(raw, "ep-headset");
+        Check(grouped.Length == 4 && Array.Exists(grouped, delegate(AudioAppSession s) { return s.DisplayName=="Paused Player" && !s.Active; }),
+            "retains inactive app sessions while excluding system sounds");
 
         AudioAppSession chrome = Array.Find(grouped, delegate(AudioAppSession s) { return s.DisplayName == "Google Chrome"; });
         Check(chrome != null && chrome.SessionCount == 2 && chrome.VolumePercent == 75 && !chrome.Muted && chrome.EndpointId == "ep-headset",
             "Chrome multi-tab sessions merge case-insensitively with max volume and unmuted if any tab unmuted");
+        Check(chrome.Active && chrome.PlaybackPeak == .3f, "muted streams do not contribute to an application's playback peak");
 
         AudioAppSession discord = Array.Find(grouped, delegate(AudioAppSession s) { return s.DisplayName == "Discord"; });
         Check(discord != null && discord.SessionCount == 2 && discord.Muted,
@@ -83,8 +85,9 @@ static class VolumeMixerTests {
 
         var resp = new AudioResponse { Id = 7, Reading = new AudioReading { VolumeEndpointId = "ep-headset", OutputVolumePercent = 80, AppSessions = grouped, AppSessionsLoaded = true, OperationSucceeded = true, TimestampUtc = DateTime.UtcNow } };
         var respBack = AudioBrokerClient.Decode<AudioResponse>(AudioBrokerClient.Encode(resp));
-        Check(respBack != null && respBack.Reading != null && respBack.Reading.AppSessionsLoaded && respBack.Reading.AppSessions.Length == 3,
-            "AudioResponse round-trips AppSessions array through JSON broker codec");
+        Check(respBack != null && respBack.Reading != null && respBack.Reading.AppSessionsLoaded && respBack.Reading.AppSessions.Length == 4
+            && Array.Exists(respBack.Reading.AppSessions, delegate(AudioAppSession s) { return s.PlaybackPeak == .3f; }),
+            "AudioResponse round-trips app sessions and the measured playback peak through the broker");
     }
 
     static void MixerPopupNavigationDragMuteAndWidgetEntry() {
@@ -804,7 +807,7 @@ static class VolumeMixerTests {
                 Active = true
             }
         };
-        var uuGrouped = AudioControl.AggregateActiveSessions(uuRaw, "ep-speaker");
+        var uuGrouped = AudioControl.AggregateAppSessions(uuRaw, "ep-speaker");
         Check(uuGrouped.Length == 2, "client and service .exe sessions stay independent rows rather than overwriting 0% anti-echo with 100%");
         var uuClient = Array.Find(uuGrouped, delegate(AudioAppSession s) { return s.DisplayName == "网易UU远程"; });
         var uuService = Array.Find(uuGrouped, delegate(AudioAppSession s) { return s.DisplayName == "网易UU远程服务"; });
@@ -816,7 +819,7 @@ static class VolumeMixerTests {
             new RawAudioSession { ProcessId = 501, ExecutablePath = @"C:\Tools\accel.exe", RawDisplayName = "极速加速器", FileDescription = "极速加速器", VolumePercent = 50, Active = true },
             new RawAudioSession { ProcessId = 502, ExecutablePath = @"C:\Tools\accel_daemon.exe", RawDisplayName = "极速加速器", FileDescription = "极速加速器", VolumePercent = 100, Active = true }
         };
-        var sameDescGrouped = AudioControl.AggregateActiveSessions(sameDescRaw, "ep-speaker");
+        var sameDescGrouped = AudioControl.AggregateAppSessions(sameDescRaw, "ep-speaker");
         Check(sameDescGrouped.Length == 2
             && Array.Exists(sameDescGrouped, delegate(AudioAppSession s) { return s.DisplayName == "极速加速器 (accel)"; })
             && Array.Exists(sameDescGrouped, delegate(AudioAppSession s) { return s.DisplayName == "极速加速器 (accel_daemon)"; }),
@@ -826,7 +829,7 @@ static class VolumeMixerTests {
             new RawAudioSession { ProcessId = 701, ExecutablePath = @"C:\v1\app.exe", RawDisplayName = "超长同名客户端名称测试一二三四五六七八九十甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉戌亥", FileDescription = "", VolumePercent = 40, Active = true },
             new RawAudioSession { ProcessId = 702, ExecutablePath = @"D:\v2\app.exe", RawDisplayName = "超长同名客户端名称测试一二三四五六七八九十甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉戌亥", FileDescription = "", VolumePercent = 80, Active = true }
         };
-        var sameStemGrouped = AudioControl.AggregateActiveSessions(sameStemDiffDirRaw, "ep-speaker");
+        var sameStemGrouped = AudioControl.AggregateAppSessions(sameStemDiffDirRaw, "ep-speaker");
         Check(sameStemGrouped.Length == 2 && sameStemGrouped[0].DisplayName != sameStemGrouped[1].DisplayName
             && Array.Exists(sameStemGrouped, delegate(AudioAppSession s) { return s.DisplayName.EndsWith("(#701)", StringComparison.Ordinal); })
             && Array.Exists(sameStemGrouped, delegate(AudioAppSession s) { return s.DisplayName.EndsWith("(#702)", StringComparison.Ordinal); }),
@@ -986,9 +989,9 @@ static class VolumeMixerTests {
             new RawAudioSession { ProcessId = 4001, ExecutablePath = @"D:\Games\Valorant.exe", FileDescription = "Valorant", VolumePercent = 80, Muted = false, Active = true },
             new RawAudioSession { ProcessId = 4002, ExecutablePath = @"D:\Games\Valorant.exe", FileDescription = "Valorant", VolumePercent = 60, Muted = false, Active = true }
         };
-        var agg = AudioControl.AggregateActiveSessions(raw, epHst);
+        var agg = AudioControl.AggregateAppSessions(raw, epHst);
         Check(agg.Length == 1 && agg[0].ProcessIds != null && agg[0].ProcessIds.Length == 2 && agg[0].ProcessIds[0] == 4001 && agg[0].ProcessIds[1] == 4002,
-            "#1984: AggregateActiveSessions collects deduped ProcessIds for multi-process app routing");
+            "#1984: AggregateAppSessions collects deduped ProcessIds for multi-process app routing");
 
         var routeCmd = new AudioCommand { Operation = "session-route", Endpoint = epSpk, SessionKey = agg[0].Key, TargetEndpoint = epHst, IncludeSessions = true };
         var routeCmdBack = AudioBrokerClient.Decode<AudioCommand>(AudioBrokerClient.Encode(routeCmd));
@@ -1121,9 +1124,13 @@ static class VolumeMixerTests {
 
         var prev = DeviceSettings.Current;
         string epSpk = "{0.0.0.00000000}.{inline-spk-001}";
-        var s1 = new AudioAppSession { Key = "exe:c:\\music.exe", DisplayName = "网易云音乐", VolumePercent = 65, Muted = false, EndpointId = epSpk, SessionCount = 1 };
-        var s2 = new AudioAppSession { Key = "exe:c:\\browser.exe", DisplayName = "Chrome", VolumePercent = 40, Muted = true, EndpointId = epSpk, SessionCount = 2 };
-        var s3 = new AudioAppSession { Key = "exe:c:\\game.exe", DisplayName = "金铲铲之战PC版", VolumePercent = 13, Muted = false, EndpointId = epSpk, SessionCount = 1 };
+        var s1 = new AudioAppSession { Key = "exe:c:\\music.exe", DisplayName = "网易云音乐", VolumePercent = 65, Active = true, PlaybackPeak = .4f, EndpointId = epSpk, SessionCount = 1 };
+        var s2 = new AudioAppSession { Key = "exe:c:\\browser.exe", DisplayName = "Chrome", VolumePercent = 40, Active = true, PlaybackPeak = .3f, EndpointId = epSpk, SessionCount = 2 };
+        var s3 = new AudioAppSession { Key = "exe:c:\\game.exe", DisplayName = "金铲铲之战PC版", VolumePercent = 13, Active = true, PlaybackPeak = .2f, EndpointId = epSpk, SessionCount = 1 };
+        var quiet = new AudioAppSession { Key = "exe:c:\\quiet.exe", DisplayName = "Quiet app", VolumePercent = 100, Active = true, PlaybackPeak = .01f, EndpointId = epSpk };
+        var muted = new AudioAppSession { Key = "exe:c:\\muted.exe", DisplayName = "Muted app", VolumePercent = 100, Active = true, Muted = true, PlaybackPeak = .8f, EndpointId = epSpk };
+        var silent = new AudioAppSession { Key = "exe:c:\\silent.exe", DisplayName = "Silent stream", VolumePercent = 100, Active = true, EndpointId = epSpk };
+        var inactive = new AudioAppSession { Key = "exe:c:\\paused.exe", DisplayName = "Paused app", VolumePercent = 100, EndpointId = epSpk };
         var reading = new AudioReading {
             TimestampUtc = DateTime.UtcNow,
             SpeakerAvailable = true,
@@ -1133,7 +1140,7 @@ static class VolumeMixerTests {
             VolumeEndpointId = epSpk,
             OutputVolumePercent = 55,
             AppSessionsLoaded = true,
-            AppSessions = new[] { s1, s2, s3 },
+            AppSessions = new[] { quiet, muted, silent, inactive, s1, s2, s3 },
             OperationSucceeded = true
         };
         try {
@@ -1147,11 +1154,13 @@ static class VolumeMixerTests {
 
                 DeviceSettings.UseTransientConfiguration(new AudioBindings { PanelLayout = "ring", RememberReadings = false, ReducedMotion = true });
                 var on3Layout = WirelessLayout.Build(ctx, 0, 560, false, 0, true);
-                Check(on3Layout.InlineApps && on3Layout.InlineRows.Count == 3 && on3Layout.InlinePagerRect.IsEmpty,
-                    "All three active apps fit in the default ring main panel without paging");
+                Check(on3Layout.InlineApps && on3Layout.InlineRows.Count == 3
+                    && on3Layout.InlineRows.TrueForAll(delegate(WirelessLayout.InlineAppRow row) { return row.Session==s1||row.Session==s2||row.Session==s3; }),
+                    "the ring main panel shows the three loudest unmuted, non-silent applications");
                 var nav = new PopupNavigation();
                 var ctrls3 = PopupPages.Build(ctx, nav, false, on3Layout);
                 Check(ctrls3.Exists(delegate(PopupControl c) { return c.Id == PopupPages.VolumeMixerRefreshId; }), "inline section exposes Refresh button");
+                Check(ctrls3.Exists(delegate(PopupControl c) { return c.Id == PopupPages.VolumeMixerMoreId && c.Enabled; }), "More apps opens the full mixer");
                 Check(ctrls3.Exists(delegate(PopupControl c) { return c.Id == PopupPages.SessionSliderIdBase && c.SessionKey == s1.Key; }), "inline section exposes first app slider");
                 Check(ctrls3.Exists(delegate(PopupControl c) { return c.Id == PopupPages.SessionMuteIdBase + 1 && c.SessionKey == s2.Key; }), "inline section exposes second app mute button");
                 var game = ctrls3.Find(delegate(PopupControl c) { return c.Slider && c.SessionKey == s3.Key; });
@@ -1166,26 +1175,31 @@ static class VolumeMixerTests {
                 }
 
                 int shortPanelHeight = (int)(on3Layout.Cards[0].Height+VisualDesign.DeviceGap+on3Layout.VolumeRect.Height
-                    +on3Layout.InlineAppsRect.Height+VisualDesign.MainFooterGap+VisualDesign.FooterHeight-WirelessLayout.InlineAppRowHeight+WirelessLayout.InlineAppPagerHeight);
+                    +on3Layout.InlineAppsRect.Height+VisualDesign.MainFooterGap+VisualDesign.FooterHeight-WirelessLayout.InlineAppRowHeight);
                 if(on3Layout.ReaderNotice)shortPanelHeight+=WirelessLayout.ReaderNoticeHeight;
                 var shortLayout = WirelessLayout.Build(ctx, 0, shortPanelHeight, false, 0, true);
-                Check(shortLayout.Size.Height <= shortPanelHeight && shortLayout.InlineMaximumScroll > 0,
-                    "a short panel leaves space for the footer and keeps overflow inside the main panel (height "
-                    +shortLayout.Size.Height+"/"+shortPanelHeight+", rows "+shortLayout.InlineRows.Count+"/"+shortLayout.InlineTotal+")");
-                var shortControls = PopupPages.Build(ctx, nav, false, shortLayout);
-                Check(shortControls.Exists(delegate(PopupControl c) { return c.Id == PopupPages.InlineNextId && c.Enabled; }),
-                    "the overflow list can advance inside the main panel");
-                var lastLayout = WirelessLayout.Build(ctx, 0, shortPanelHeight, false, 0, true, shortLayout.InlineMaximumScroll);
-                var lastControls = PopupPages.Build(ctx, nav, false, lastLayout);
-                Check(lastLayout.InlineEnd == 3 && lastLayout.Size == shortLayout.Size
-                    && lastControls.Exists(delegate(PopupControl c) { return c.Slider && c.SessionKey == s3.Key; })
-                    && lastControls.Exists(delegate(PopupControl c) { return c.Id == PopupPages.InlinePreviousId && c.Enabled; }),
-                    "the last app is reachable without changing pages or moving the footer");
+                Check(shortLayout.Size.Height <= shortPanelHeight && shortLayout.InlineRows.Count < 3 && !shortLayout.InlineMoreRect.IsEmpty,
+                    "a short panel keeps More apps and the footer reachable");
+                var fullNav = new PopupNavigation {VisibleChoices=20,MaximumHeight=1200};
+                fullNav.Go(PopupPage.VolumeMixer,PopupPages.VolumeMixerMoreId);
+                var fullControls = PopupPages.Build(ctx,fullNav,false);
+                Check(fullControls.FindAll(delegate(PopupControl c){return c.Slider&&!String.IsNullOrEmpty(c.SessionKey);}).Count==7
+                    && fullControls.Exists(delegate(PopupControl c){return c.Slider&&c.Enabled&&c.SessionKey==inactive.Key;}),
+                    "the complete mixer exposes inactive, muted and silent apps along with the playing apps");
+
+                var many=new AudioAppSession[40];
+                for(int i=0;i<many.Length;i++)many[i]=new AudioAppSession {Key="session:"+i,DisplayName="App "+i,EndpointId=epSpk};
+                reading.AppSessions=many;
+                fullNav.Offset=41;
+                var lastPage=PopupPages.Build(ctx,fullNav,false);
+                Check(lastPage.Exists(delegate(PopupControl c){return c.Slider&&c.SessionKey==many[39].Key&&c.Id>=PopupPages.SessionSliderIdBase&&c.Id<PopupPages.SessionMuteIdBase;}),
+                    "full mixer pagination reaches applications beyond the previous 32-row limit");
 
                 reading.AppSessions = new[] { s1, s2 };
-                var on2Layout = WirelessLayout.Build(ctx, 0, 560, false, 0, true, lastLayout.InlineStart);
-                Check(on2Layout.InlineApps && on2Layout.InlineRows.Count == 2 && on2Layout.InlinePagerRect.IsEmpty && on2Layout.InlineStart == 0,
-                    "when the session list shrinks to fit, the scroll position resets and both apps are visible");
+                s2.PlaybackPeak=0;
+                var on2Layout = WirelessLayout.Build(ctx, 0, 560, false, 0, true);
+                Check(on2Layout.InlineRows.Count==1&&on2Layout.InlineRows[0].Session==s1, "a session drops out of the main panel when its stream falls silent");
+                s2.PlaybackPeak=.3f;
 
                 DeviceSettings.UseTransientConfiguration(new AudioBindings { PanelLayout = "bar", RememberReadings = false, ReducedMotion = true });
                 reading.AppSessions = new[] { s1, s2, s3 };
