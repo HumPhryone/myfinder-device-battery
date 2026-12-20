@@ -159,13 +159,16 @@ namespace AtkBatteryTray {
             var list=new List<AudioAppSession>();
             if(owner==null||owner.Audio==null||owner.Audio.AppSessions==null)return list;
             foreach(var session in owner.Audio.AppSessions) {
-                if(session==null||String.IsNullOrEmpty(session.Key)||!session.Active||session.Muted||session.VolumePercent<=0||!(session.PlaybackPeak>0f))continue;
+                if(session==null||String.IsNullOrEmpty(session.Key)||!(session.InlinePlaybackPeak>0f))continue;
                 list.Add(session);
             }
             if(list.Count>3) {
                 var ranked=list.ToArray();
                 Array.Sort(ranked,delegate(AudioAppSession a,AudioAppSession b){
-                    int byPeak=b.PlaybackPeak.CompareTo(a.PlaybackPeak);
+                    // Keep an unmute action within reach when several apps are playing.
+                    int byMute=b.Muted.CompareTo(a.Muted);
+                    if(byMute!=0)return byMute;
+                    int byPeak=b.InlinePlaybackPeak.CompareTo(a.InlinePlaybackPeak);
                     return byPeak!=0?byPeak:StringComparer.OrdinalIgnoreCase.Compare(a.Key,b.Key);
                 });
                 list.RemoveAll(delegate(AudioAppSession s){return s!=ranked[0]&&s!=ranked[1]&&s!=ranked[2];});

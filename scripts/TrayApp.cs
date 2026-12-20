@@ -3195,6 +3195,8 @@ namespace AtkBatteryTray {
                         if(!result.AppSessionsLoaded&&previousSessions!=null&&!String.IsNullOrEmpty(previousEndpoint)&&AudioControl.SameId(previousEndpoint,result.VolumeEndpointId)) {
                             result.AppSessions=previousSessions;
                             result.AppSessionsLoaded=true;
+                        } else if(result.AppSessionsLoaded) {
+                            AudioControl.PreserveAppPlaybackHistory(previousSessions,result.AppSessions);
                         }
                         Audio=result;
                         if(!String.IsNullOrEmpty(result.SessionNotice)){sessionActionNotice=result.SessionNotice;sessionNoticeAt=DateTime.UtcNow;}

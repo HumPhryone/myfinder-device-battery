@@ -59,7 +59,7 @@ static class VolumeMixerTests {
         AudioAppSession chrome = Array.Find(grouped, delegate(AudioAppSession s) { return s.DisplayName == "Google Chrome"; });
         Check(chrome != null && chrome.SessionCount == 2 && chrome.VolumePercent == 75 && !chrome.Muted && chrome.EndpointId == "ep-headset",
             "Chrome multi-tab sessions merge case-insensitively with max volume and unmuted if any tab unmuted");
-        Check(chrome.Active && chrome.PlaybackPeak == .3f, "muted streams do not contribute to an application's playback peak");
+        Check(chrome.Active && chrome.PlaybackPeak == .8f, "a measured signal remains available when a stream is muted");
 
         AudioAppSession discord = Array.Find(grouped, delegate(AudioAppSession s) { return s.DisplayName == "Discord"; });
         Check(discord != null && discord.SessionCount == 2 && discord.Muted,
@@ -86,7 +86,7 @@ static class VolumeMixerTests {
         var resp = new AudioResponse { Id = 7, Reading = new AudioReading { VolumeEndpointId = "ep-headset", OutputVolumePercent = 80, AppSessions = grouped, AppSessionsLoaded = true, OperationSucceeded = true, TimestampUtc = DateTime.UtcNow } };
         var respBack = AudioBrokerClient.Decode<AudioResponse>(AudioBrokerClient.Encode(resp));
         Check(respBack != null && respBack.Reading != null && respBack.Reading.AppSessionsLoaded && respBack.Reading.AppSessions.Length == 4
-            && Array.Exists(respBack.Reading.AppSessions, delegate(AudioAppSession s) { return s.PlaybackPeak == .3f; }),
+            && Array.Exists(respBack.Reading.AppSessions, delegate(AudioAppSession s) { return s.PlaybackPeak == .8f; }),
             "AudioResponse round-trips app sessions and the measured playback peak through the broker");
     }
 
@@ -1128,7 +1128,7 @@ static class VolumeMixerTests {
         var s2 = new AudioAppSession { Key = "exe:c:\\browser.exe", DisplayName = "Chrome", VolumePercent = 40, Active = true, PlaybackPeak = .3f, EndpointId = epSpk, SessionCount = 2 };
         var s3 = new AudioAppSession { Key = "exe:c:\\game.exe", DisplayName = "金铲铲之战PC版", VolumePercent = 13, Active = true, PlaybackPeak = .2f, EndpointId = epSpk, SessionCount = 1 };
         var quiet = new AudioAppSession { Key = "exe:c:\\quiet.exe", DisplayName = "Quiet app", VolumePercent = 100, Active = true, PlaybackPeak = .01f, EndpointId = epSpk };
-        var muted = new AudioAppSession { Key = "exe:c:\\muted.exe", DisplayName = "Muted app", VolumePercent = 100, Active = true, Muted = true, PlaybackPeak = .8f, EndpointId = epSpk };
+        var muted = new AudioAppSession { Key = "exe:c:\\muted.exe", DisplayName = "Muted app", VolumePercent = 100, Active = true, Muted = true, EndpointId = epSpk };
         var silent = new AudioAppSession { Key = "exe:c:\\silent.exe", DisplayName = "Silent stream", VolumePercent = 100, Active = true, EndpointId = epSpk };
         var inactive = new AudioAppSession { Key = "exe:c:\\paused.exe", DisplayName = "Paused app", VolumePercent = 100, EndpointId = epSpk };
         var reading = new AudioReading {
@@ -1156,7 +1156,7 @@ static class VolumeMixerTests {
                 var on3Layout = WirelessLayout.Build(ctx, 0, 560, false, 0, true);
                 Check(on3Layout.InlineApps && on3Layout.InlineRows.Count == 3
                     && on3Layout.InlineRows.TrueForAll(delegate(WirelessLayout.InlineAppRow row) { return row.Session==s1||row.Session==s2||row.Session==s3; }),
-                    "the ring main panel shows the three loudest unmuted, non-silent applications");
+                    "the ring main panel shows the three strongest above-zero signals and excludes muted streams with no evidence of playback");
                 var nav = new PopupNavigation();
                 var ctrls3 = PopupPages.Build(ctx, nav, false, on3Layout);
                 Check(ctrls3.Exists(delegate(PopupControl c) { return c.Id == PopupPages.VolumeMixerRefreshId; }), "inline section exposes Refresh button");
@@ -1238,6 +1238,83 @@ static class VolumeMixerTests {
             }
         } finally {
             DeviceSettings.UseTransientConfiguration(prev);
+        }
+    }
+
+    static void MuteAndUnmutePlayingGameOnMainPanel() {
+        var previous=DeviceSettings.Current;
+        const string endpoint="game-test-output";
+        const string key="exe:c:\\dragonquestiv.exe";
+        bool playback=true, muted=false, additionalApp=false, reportsMutedPeak=false;
+        Func<AudioReading> read=delegate {
+            var sessions=new List<AudioAppSession> {
+                new AudioAppSession {Key=key,DisplayName="DragonQuestIV1.5A",EndpointId=endpoint,ProcessIds=new uint[]{41},
+                    Active=playback,Muted=muted,VolumePercent=100,PlaybackPeak=playback&&(!muted||reportsMutedPeak)?.15f:0f},
+                new AudioAppSession {Key="music",EndpointId=endpoint,Active=true,VolumePercent=60,PlaybackPeak=.7f},
+                new AudioAppSession {Key="voice",EndpointId=endpoint,Active=true,VolumePercent=60,PlaybackPeak=.6f}
+            };
+            if(additionalApp)sessions.Add(new AudioAppSession {Key="browser",EndpointId=endpoint,Active=true,VolumePercent=80,PlaybackPeak=.8f});
+            return new AudioReading {ActiveOutput="speaker",SpeakerAvailable=true,SpeakerId=endpoint,VolumeEndpointId=endpoint,
+                OutputVolumePercent=45,AppSessionsLoaded=true,AppSessions=sessions.ToArray(),OperationSucceeded=true};
+        };
+        try {
+            DeviceSettings.UseTransientConfiguration(new AudioBindings {PanelLayout="ring",RememberReadings=false,ReducedMotion=true});
+            using(var ctx=new TrayContext(false,delegate(bool battery){return new MouseSnapshot();},delegate(int stage){return null;},
+                null,read,false,null,null,null,null,delegate(AudioCommand cmd){
+                    if(cmd.Operation=="session-mute"&&cmd.SessionKey==key)muted=cmd.Mute;
+                    return read();
+                })) {
+                WaitUntil(delegate{return !ctx.IsAudioBusy;},2000);
+                ctx.Audio=read();
+                using(var popup=new Details(ctx)) {
+                    Func<PopupControl> homeButton=delegate {
+                        var layout=WirelessLayout.Build(ctx,0,560,false,0,true);
+                        return PopupPages.Build(ctx,new PopupNavigation(),false,layout).Find(delegate(PopupControl c){
+                            return c.ActionKey=="session:mute:"+key;
+                        });
+                    };
+                    var perform=typeof(Details).GetMethod("PerformAction",BindingFlags.Instance|BindingFlags.NonPublic);
+                    var button=homeButton();
+                    Check(button!=null&&button.Enabled&&!button.SessionMuted,"playing DQ4 has a mute button on the main panel");
+                    perform.Invoke(popup,new object[]{button});
+                    WaitUntil(delegate{return !ctx.IsAudioBusy&&ctx.Audio.AppSessions[0].Muted;},2000);
+                    Check(ctx.Audio.AppSessions[0].Muted&&ctx.Audio.AppSessions[0].PlaybackPeak==0f,"mute reply simulates a zero Windows meter reading");
+
+                    additionalApp=true;
+                    var beforeRefresh=ctx.Audio;
+                    ctx.RefreshAudioSessions();
+                    WaitUntil(delegate{return !ctx.IsAudioBusy&&ctx.Audio!=beforeRefresh;},2000);
+                    button=homeButton();
+                    Check(button!=null&&button.Enabled&&button.SessionMuted&&button.Text.Contains("取消静音"),
+                        "DQ4 retains a working unmute button after another refresh adds a louder app");
+                    Check(WirelessLayout.InlineSessionsFor(ctx).Count==3,"retaining DQ4 preserves the three-app limit");
+                    perform.Invoke(popup,new object[]{button});
+                    WaitUntil(delegate{return !ctx.IsAudioBusy&&!ctx.Audio.AppSessions[0].Muted;},2000);
+                    Check(!ctx.Audio.AppSessions[0].Muted&&ctx.Audio.AppSessions[0].PlaybackPeak>0f,"the home button unmutes DQ4");
+
+                    muted=true;playback=false;
+                    beforeRefresh=ctx.Audio;
+                    ctx.RefreshAudioSessions();
+                    WaitUntil(delegate{return !ctx.IsAudioBusy&&ctx.Audio!=beforeRefresh;},2000);
+                    Check(homeButton()==null,"a stopped muted session does not stay on the main panel");
+
+                    playback=true;
+                    beforeRefresh=ctx.Audio;
+                    ctx.RefreshAudioSessions();
+                    WaitUntil(delegate{return !ctx.IsAudioBusy&&ctx.Audio!=beforeRefresh;},2000);
+                    Check(homeButton()==null,"a restarted silent session does not inherit playback from before it stopped");
+
+                    reportsMutedPeak=true;
+                    beforeRefresh=ctx.Audio;
+                    ctx.RefreshAudioSessions();
+                    WaitUntil(delegate{return !ctx.IsAudioBusy&&ctx.Audio!=beforeRefresh;},2000);
+                    button=homeButton();
+                    Check(button!=null&&button.SessionMuted,"a muted session with a measured signal qualifies without prior playback history");
+                }
+                ctx.ExitThread();
+            }
+        } finally {
+            DeviceSettings.UseTransientConfiguration(previous);
         }
     }
 
@@ -1466,6 +1543,7 @@ static class VolumeMixerTests {
         Run("Chinese-path AudioBroker UTF-8 stdin, SYSTEM path fallback, Plan A disambiguation, and live refresh", ChinesePathBrokerEncodingPathFallbackDisambiguationAndLiveRefresh);
         Run("#1984 per-app audio output routing (token codec, persistence, VolumeMixer pill & secondary endpoint control)", PerAppAudioRoutingEndToEnd);
         Run("Main panel app volume defaults, settings persistence, ring and bar rendering, and grid guard", InlineMainPanelAppVolumeAndControls);
+        Run("Mute and unmute a playing game from the main panel even when its peak drops to zero", MuteAndUnmutePlayingGameOnMainPanel);
         Run("#2239 default audio input (microphone) switching across PopupPage.Audio, Broker IPC & Control Center", DefaultAudioInputSwitching2239);
         Run("AppSessionIconCache LRU GDI bitmap disposal and negative-cache TTL recovery", AppSessionIconCacheLruEvictionAndNegativeTtl);
         Run("AppAudioPolicy token sanitization, surrogate label clamp, and active render filter", AppAudioPolicySanitizationAndSurrogateSafety);

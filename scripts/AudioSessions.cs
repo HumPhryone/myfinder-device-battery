@@ -22,6 +22,14 @@ namespace AtkBattery {
         [DataMember(Order = 9, EmitDefaultValue = false)] public string RoutedEndpointId;
         [DataMember(Order = 10, EmitDefaultValue = false)] public uint[] ProcessIds;
         [DataMember(Order = 11, EmitDefaultValue = false)] public float PlaybackPeak;
+        internal float LastObservedPlaybackPeak;
+        internal float InlinePlaybackPeak {
+            get {
+                if (!Active) return 0f;
+                if (Muted) return PlaybackPeak > 0f ? PlaybackPeak : LastObservedPlaybackPeak;
+                return VolumePercent > 0 ? PlaybackPeak : 0f;
+            }
+        }
     }
 
     internal sealed class RawAudioSession {
@@ -540,8 +548,13 @@ namespace AtkBattery {
                             bool existingMatchesRoute = !String.IsNullOrEmpty(existing.RoutedEndpointId) && SameId(existing.RoutedEndpointId, existing.EndpointId);
                             bool gPlaying = g.PlaybackPeak > 0f;
                             bool existingPlaying = existing.PlaybackPeak > 0f;
-                            bool replace = gPlaying != existingPlaying ? gPlaying :
-                                (g.Active != existing.Active ? g.Active : gMatchesRoute && !existingMatchesRoute);
+                            bool gAudible = gPlaying && !g.Muted && g.VolumePercent > 0;
+                            bool existingAudible = existingPlaying && !existing.Muted && existing.VolumePercent > 0;
+                            bool replace;
+                            if (gAudible != existingAudible) replace = gAudible;
+                            else if (gPlaying != existingPlaying) replace = gPlaying;
+                            else if (g.Active != existing.Active) replace = g.Active;
+                            else replace = gMatchesRoute && !existingMatchesRoute;
                             if (replace) {
                                 int idx = merged.IndexOf(existing);
                                 if (idx >= 0) merged[idx] = g;
@@ -600,7 +613,7 @@ namespace AtkBattery {
                         bool muted;
                         if (simpleVol.GetMute(out muted) < 0) muted = false;
                         bool active = state == AudioSessionStateActive;
-                        float playbackPeak = active && !muted && scalar > 0f ? ReadPlaybackPeak(ctrlObj) : 0f;
+                        float playbackPeak = active ? ReadPlaybackPeak(ctrlObj) : 0f;
 
                         string exePath = ResolveRuntimeExecutablePath(pid, rawIconPath, sessionId);
                         string fileDesc = ReadFileDescriptionSafe(exePath);
@@ -715,6 +728,24 @@ namespace AtkBattery {
                 ReleaseCom(enumerator);
                 ReleaseCom(mgrObj);
                 ReleaseCom(device);
+            }
+        }
+
+        internal static void PreserveAppPlaybackHistory(AudioAppSession[] previous, AudioAppSession[] current) {
+            if (previous == null || current == null || current.Length == 0) return;
+            var recent = new Dictionary<string, AudioAppSession>(StringComparer.OrdinalIgnoreCase);
+            foreach (var session in previous) {
+                if (session != null && session.Active && !String.IsNullOrEmpty(session.Key)) recent[session.Key] = session;
+            }
+            foreach (var session in current) {
+                if (session == null || !session.Active || String.IsNullOrEmpty(session.Key)) continue;
+                AudioAppSession last;
+                if (!recent.TryGetValue(session.Key, out last) || String.IsNullOrEmpty(session.EndpointId)
+                    || !SameId(last.EndpointId, session.EndpointId)) continue;
+                if (session.ProcessIds != null && session.ProcessIds.Length > 0 && last.ProcessIds != null && last.ProcessIds.Length > 0
+                    && !Array.Exists(session.ProcessIds, delegate(uint pid) { return Array.IndexOf(last.ProcessIds, pid) >= 0; })) continue;
+                // Some meters return zero during mute. Retain evidence only for the same running session.
+                session.LastObservedPlaybackPeak = last.PlaybackPeak > 0f ? last.PlaybackPeak : last.LastObservedPlaybackPeak;
             }
         }
 
@@ -939,7 +970,7 @@ namespace AtkBattery {
             for (int i = 0; i < rawSessions.Count; i++) {
                 var item = rawSessions[i];
                 if (item == null || item.IsSystemSounds) continue;
-                float playbackPeak = item.Active && !item.Muted && item.VolumePercent > 0 ? item.PlaybackPeak : 0f;
+                float playbackPeak = item.Active ? item.PlaybackPeak : 0f;
                 string key = BuildSessionGroupKey(item.ExecutablePath, item.GroupingParam, item.ProcessId, item.SessionIdentifier);
                 string friendly = ResolveFriendlySessionName(item.RawDisplayName, item.FileDescription, item.ExecutablePath, item.ProcessId);
                 string cleanDesc = SanitizeSessionName(item.FileDescription);
