@@ -627,12 +627,58 @@ static class PopupStateRegressionTests {
             DeviceSettings.UseTransientConfiguration(prev);
         }
     }
+    static void PinnedAudioSwitchOverridesHiddenCard() {
+        using(var fixture=new Fixture()) {
+            fixture.Owner.NativeMousePresent=false;
+            fixture.Owner.GenericReady=true;
+            fixture.Owner.Headset=new HeadsetReading {ReceiverPresent=true,Connected=false,ConnectionVerified=true};
+            fixture.Owner.WirelessDevices=new[]{Device("shown","Visible mouse",51),Device("hidden","Hidden mouse",62)};
+            var audio=fixture.Owner.Audio;
+            var speaker=new AudioDeviceChoice {Id="speaker",Name="Speakers",Flow=0,FormFactor=1};
+            var headset=new AudioDeviceChoice {Id="headset",Name="Headphones",Flow=0,FormFactor=3};
+            audio.Devices=new[]{speaker,headset};
+            var pref=DeviceSettings.Current.Clone();
+            pref.PanelLayout="ring";
+            pref.HeadsetEndpointId="headset";
+            pref.HiddenDeviceIds.AddRange(new[]{"native:audio","hidden"});
+            DeviceSettings.UseTransientConfiguration(pref);
+            Check(VisualDesign.AudioCardFor(fixture.Owner.Headset,audio)==null
+                && !WirelessLayout.Build(fixture.Owner,0,600).Cards.Exists(delegate(WirelessCard c){return c.AudioOnly;}),
+                "disabling the pin respects the saved hidden audio card");
+
+            pref.AlwaysShowAudioSwitchCard=true;
+            foreach(var mode in new[]{"ring","bar","grid"}) {
+                pref.PanelLayout=mode;
+                DeviceSettings.UseTransientConfiguration(pref);
+                var layout=WirelessLayout.Build(fixture.Owner,0,600,false,0,true);
+                var controls=PopupPages.Build(fixture.Owner,new PopupNavigation(),false,layout);
+                Check(VisualDesign.AudioCardFor(fixture.Owner.Headset,audio)!=null
+                    && !layout.All.Exists(delegate(WirelessCard c){return c.Id=="hidden";})
+                    && controls.Exists(delegate(PopupControl c){return c.Id==100&&c.Enabled;})
+                    && controls.Exists(delegate(PopupControl c){return c.Id==101&&c.Enabled;}),
+                    "pin restores both bound output controls in "+mode+" without revealing other hidden devices");
+            }
+            Check(WirelessLayout.Build(fixture.Owner,0,600,true).All.Exists(delegate(WirelessCard c){return c.AudioOnly&&c.Hidden;}),
+                "device management retains the recorded hidden state while the tray pin overrides it");
+
+            pref.PanelLayout="ring";
+            DeviceSettings.UseTransientConfiguration(pref);
+            audio.Devices=new[]{speaker};
+            audio.HeadsetId=null;
+            audio.HeadsetAvailable=false;
+            var speakerOnly=WirelessLayout.Build(fixture.Owner,0,600,false,0,true);
+            var speakerOnlyControls=PopupPages.Build(fixture.Owner,new PopupNavigation(),false,speakerOnly);
+            Check(speakerOnlyControls.Exists(delegate(PopupControl c){return c.Id==100&&c.Enabled;})
+                && speakerOnlyControls.Exists(delegate(PopupControl c){return c.Id==101&&!c.Enabled;}),
+                "pin keeps the switcher visible with the missing headset control disabled");
+        }
+    }
     [STAThread] static int Main() {
         var cached=typeof(DeviceSettings).GetField("current",BindingFlags.Static|BindingFlags.NonPublic);object previous=cached.GetValue(null);
         try {
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
             NativeDisplay.EnableDpiAwareness();Application.EnableVisualStyles();
-            CaptureCancellation();PinRendering();TraySelectionAndTooltips();InputModeAndTooltips();DeviceSettingsAndOrganization();DeviceAudioNavigation();MainSystemVolume();VolumeSurfaceFeedback();UiStateHardeningGuards();PopupPagesGridHitInlineMuteAndNullGuards();WirelessLayoutHiddenMergeAliasAndClockGuards();
+            CaptureCancellation();PinRendering();TraySelectionAndTooltips();InputModeAndTooltips();DeviceSettingsAndOrganization();DeviceAudioNavigation();MainSystemVolume();VolumeSurfaceFeedback();UiStateHardeningGuards();PopupPagesGridHitInlineMuteAndNullGuards();WirelessLayoutHiddenMergeAliasAndClockGuards();PinnedAudioSwitchOverridesHiddenCard();
             Console.WriteLine("PASS "+checks+" popup/tray state regression checks; hidden owned windows, transient settings and fake hardware only");
             return 0;
         }catch(Exception error){Console.Error.WriteLine(error);return 1;}

@@ -252,7 +252,12 @@ namespace AtkBatteryTray {
                 layout.All.Add(offlineCard);
             }
             var discovered=new List<WirelessCard>(layout.All);layout.All.Clear();var added=new HashSet<string>(StringComparer.Ordinal);
-            Action<WirelessCard> add=delegate(WirelessCard card){if(card==null||!added.Add(card.Id))return;card.Hidden=hidden.Contains(card.Id);if(includeHidden||!card.Hidden)layout.All.Add(card);};
+            Action<WirelessCard> add=delegate(WirelessCard card){
+                if(card==null||!added.Add(card.Id))return;
+                card.Hidden=hidden.Contains(card.Id);
+                if(!includeHidden&&card.AudioOnly&&pref.AlwaysShowAudioSwitchCard)card.Hidden=false;
+                if(includeHidden||!card.Hidden)layout.All.Add(card);
+            };
             if(pref.DeviceOrder!=null)foreach(string id in pref.DeviceOrder)add(discovered.Find(delegate(WirelessCard card){return card.Id==id;}));
             foreach(var card in discovered)add(card);
             layout.AllHidden=layout.All.Count==0&&discovered.Count>0;

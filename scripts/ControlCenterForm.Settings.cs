@@ -359,7 +359,7 @@ namespace AtkBatteryTray {
             alwaysAudioToggle.Toggled += delegate {
                 UpdatePreferenceInPlace(delegate(AudioBindings p) { p.AlwaysShowAudioSwitchCard = alwaysAudioToggle.Checked; });
             };
-            var alwaysAudioRow = CreateSettingRow("主面板常驻扬声器/耳机切换", "开启后即使无线耳机离线或休眠，托盘主面板仍保留一键输出切换按钮", alwaysAudioToggle, true);
+            var alwaysAudioRow = CreateSettingRow("主面板常驻扬声器/耳机切换", "无线耳机离线或休眠时仍显示切换按钮。开启后优先于设备列表中的音源卡隐藏设置。", alwaysAudioToggle, true);
             alwaysAudioRow.Name = "AlwaysShowAudioSwitchCardRow";
             audioRows.Add(alwaysAudioRow);
 

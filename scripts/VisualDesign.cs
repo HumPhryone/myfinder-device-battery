@@ -116,7 +116,8 @@ namespace AtkBatteryTray {
         }
         internal static AudioCardView AudioCardFor(HeadsetReading headset,AudioReading audio) {
             var s=DeviceSettings.Current;
-            return ShouldShowHeadset(headset)||(s!=null&&s.HiddenDeviceIds!=null&&s.HiddenDeviceIds.Contains("native:audio"))?null:UiState.AudioCard(audio,s,headset);
+            bool hidden=s!=null&&!s.AlwaysShowAudioSwitchCard&&s.HiddenDeviceIds!=null&&s.HiddenDeviceIds.Contains("native:audio");
+            return ShouldShowHeadset(headset)||hidden?null:UiState.AudioCard(audio,s,headset);
         }
         internal static bool HasAudioCard(HeadsetReading headset,AudioReading audio){return ShouldShowHeadset(headset)||AudioCardFor(headset,audio)!=null;}
         public static Size PanelSizeFor(HeadsetReading headset){return PanelSizeFor(headset,null);}
