@@ -928,10 +928,18 @@ namespace AtkBatteryTray {
                     using(var pen=new Pen(fillColor,1.1f))g.DrawEllipse(pen,knob);
                     if(feedback.KeyboardFocus==sliderId)FocusRing(g,row,Blue(dark),7);
                 }
-                if(layout.InlineMoreRect.Height>0){
-                    Highlight(g,layout.InlineMoreRect,PopupPages.VolumeMixerEntryId,feedback,dark,6);
-                    DrawLabel(g,"更多应用",new RectangleF(layout.InlineMoreRect.X+4,layout.InlineMoreRect.Y,layout.InlineMoreRect.Width-24,layout.InlineMoreRect.Height),VisualDesign.SubtitleFontSize,false,Muted(dark),StringAlignment.Near);
-                    DrawSymbol(g,"chevron",new RectangleF(layout.InlineMoreRect.Right-18,layout.InlineMoreRect.Y+(layout.InlineMoreRect.Height-12)/2,12,12),Muted(dark));
+                if(layout.InlineMaximumScroll>0){
+                    var previous=layout.InlinePageButton(false);var next=layout.InlinePageButton(true);
+                    if(layout.InlineStart>0){
+                        Highlight(g,previous,PopupPages.InlinePreviousId,feedback,dark,6);
+                        DrawSymbol(g,"back",VisualDesign.CenteredRect(previous,12,12),Fg(dark));
+                    }
+                    if(layout.InlineEnd<layout.InlineTotal){
+                        Highlight(g,next,PopupPages.InlineNextId,feedback,dark,6);
+                        DrawSymbol(g,"chevron",VisualDesign.CenteredRect(next,12,12),Fg(dark));
+                    }
+                    var range=new RectangleF(previous.Right,previous.Top,next.Left-previous.Right,previous.Height);
+                    DrawLabel(g,(layout.InlineStart+1)+"–"+layout.InlineEnd+" / "+layout.InlineTotal,range,VisualDesign.SubtitleFontSize,false,Muted(dark),StringAlignment.Center);
                 }
             }
         }

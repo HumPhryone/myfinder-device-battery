@@ -288,14 +288,21 @@ namespace AtkBatteryTray {
                     return;
                 }
                 if(IsInlineAppVolumeOpen){
-                    var controls=ControlsForPage();var hit=PopupPages.Hit(controls,PanelPoint(e.Location));
-                    if(hit!=null&&hit.Id>=PopupPages.SessionMuteIdBase&&hit.Id<PopupPages.SessionMuteIdBase+64){
-                        int sliderId=PopupPages.SessionSliderIdBase+(hit.Id-PopupPages.SessionMuteIdBase);
-                        hit=controls.Find(delegate(PopupControl c){return c.Id==sliderId;});
-                    }
-                    if(hit!=null&&hit.Enabled&&hit.Slider&&!String.IsNullOrEmpty(hit.SessionKey)){
-                        int cur=hit.SessionVolumePercent>=0?hit.SessionVolumePercent:100;
-                        SetSliderValue(hit,cur+(e.Delta>0?5:-5));
+                    var layout=MainWireless();var point=PanelPoint(e.Location);
+                    if(layout.InlineAppsRect.Contains(point)){
+                        if(layout.InlineMaximumScroll>0){
+                            ScrollInlineApps(layout,e.Delta<0?1:-1);
+                            return;
+                        }
+                        var controls=ControlsForPage();var hit=PopupPages.Hit(controls,point);
+                        if(hit!=null&&hit.Id>=PopupPages.SessionMuteIdBase&&hit.Id<PopupPages.SessionMuteIdBase+PopupPages.MaxSessionControls){
+                            int sliderId=PopupPages.SessionSliderIdBase+(hit.Id-PopupPages.SessionMuteIdBase);
+                            hit=controls.Find(delegate(PopupControl c){return c.Id==sliderId;});
+                        }
+                        if(hit!=null&&hit.Enabled&&hit.Slider&&!String.IsNullOrEmpty(hit.SessionKey)){
+                            int cur=hit.SessionVolumePercent>=0?hit.SessionVolumePercent:100;
+                            SetSliderValue(hit,cur+(e.Delta>0?5:-5));
+                        }
                         return;
                     }
                 }
@@ -305,7 +312,7 @@ namespace AtkBatteryTray {
                         var layout=MainWireless();var point=PanelPoint(e.Location);
                         if(layout.Grid.Viewport.Contains(point)){
                             int next=Math.Max(0,Math.Min(layout.Grid.MaximumScroll,gridControlScroll+(e.Delta<0?1:-1)*(VisualDesign.SelectionHeight+GridLayout.TitleHeight+8)));
-                            if(next!=gridControlScroll){ClearGridPointer();gridControlScroll=next;AccessibilityNotifyClients(AccessibleEvents.LocationChange,-1);Invalidate();}return;
+                            if(next!=gridControlScroll){ClearPanelPointer();gridControlScroll=next;AccessibilityNotifyClients(AccessibleEvents.LocationChange,-1);Invalidate();}return;
                         }
                         if(point.Y>=layout.Grid.Controls.Top)return;
                     }
@@ -348,7 +355,14 @@ namespace AtkBatteryTray {
             owner.SetAudioScope(audioPage?navigation.AudioDeviceKey:null);
         }
         Rectangle PanelWorkArea {get{return updatedAnchor.HasValue?updatedAnchor.Value.WorkArea:TrayPanelPlacement.WorkingArea(Screen.FromPoint(anchor));}}
-        void ClearGridPointer(){CancelPointerInteraction();HidePointerTip();hoverAction=-1;hoverStage=-1;hoverAudio=-1;hoverRefresh=false;hoverSettings=false;Cursor=Cursors.Default;}
+        void ClearPanelPointer(){CancelPointerInteraction();HidePointerTip();hoverAction=-1;hoverStage=-1;hoverAudio=-1;hoverRefresh=false;hoverSettings=false;Cursor=Cursors.Default;}
+        void ScrollInlineApps(WirelessLayout layout,int delta){
+            if(draggingSessionVolume)return;
+            int next=Math.Max(0,Math.Min(layout.InlineMaximumScroll,layout.InlineStart+delta));
+            if(next==layout.InlineStart)return;
+            ClearPanelPointer();navigation.InlineAppScroll=next;
+            ReconcileKeyboardFocus(ControlsForPage());AccessibilityNotifyClients(AccessibleEvents.Reorder,-1);Invalidate();
+        }
         string GridControlKey(WirelessLayout layout){
             var key=new StringBuilder();
             foreach(var group in layout.Grid.Groups){
@@ -359,10 +373,11 @@ namespace AtkBatteryTray {
             return key.ToString();
         }
         WirelessLayout MainWireless(){
-            var layout=WirelessLayout.Build(owner,navigation.DeviceScroll,(int)(PanelWorkArea.Height/dpiScale)-24,false,gridControlScroll,true);
+            var layout=WirelessLayout.Build(owner,navigation.DeviceScroll,(int)(PanelWorkArea.Height/dpiScale)-24,false,gridControlScroll,true,navigation.InlineAppScroll);
+            navigation.InlineAppScroll=layout.InlineStart;
             if(layout.Grid!=null){
                 string key=GridControlKey(layout);
-                if(key!=gridControlKey){if(gridControlKey!=null)ClearGridPointer();gridControlKey=key;layout.Grid.ScrollTo(0);gridFocusNeedsReveal=true;}
+                if(key!=gridControlKey){if(gridControlKey!=null)ClearPanelPointer();gridControlKey=key;layout.Grid.ScrollTo(0);gridFocusNeedsReveal=true;}
                 if(gridControlScroll!=layout.Grid.ScrollOffset)gridFocusNeedsReveal=true;
                 gridControlScroll=layout.Grid.ScrollOffset;navigation.DeviceScroll=layout.Start;
             }
@@ -375,7 +390,7 @@ namespace AtkBatteryTray {
             var rect=RectangleF.Union(group.Title,group.Track);rect.Inflate(0,3);
             if(rect.Height>layout.Grid.Viewport.Height){rect=control.Rect;rect.Inflate(0,3);}
             int next=layout.Grid.RevealOffset(rect);
-            if(next!=gridControlScroll){ClearGridPointer();gridControlScroll=next;AccessibilityNotifyClients(AccessibleEvents.LocationChange,-1);}
+            if(next!=gridControlScroll){ClearPanelPointer();gridControlScroll=next;AccessibilityNotifyClients(AccessibleEvents.LocationChange,-1);}
             return PopupPages.FindStable(ControlsForPage(),control.StableKey);
         }
         bool MainUsesDeviceLayout {get{return owner.UseWirelessLayout||VisualDesign.GridLayout||WirelessLayout.CanShowInlineAppVolume(owner);}}
@@ -417,6 +432,11 @@ namespace AtkBatteryTray {
             if(id==241){CancelPointerInteraction();owner.SetVolumeCollapsed(!DeviceSettings.Current.VolumeCollapsed);return;}
             if(id==PopupPages.VolumeMixerEntryId){Go(PopupPage.VolumeMixer);owner.RefreshAudioSessions();return;}
             if(id==PopupPages.VolumeMixerRefreshId){owner.RefreshAudioSessions();return;}
+            if(id==PopupPages.InlinePreviousId||id==PopupPages.InlineNextId){
+                var layout=MainWireless();
+                ScrollInlineApps(layout,id==PopupPages.InlinePreviousId?-layout.InlineRows.Count:layout.InlineRows.Count);
+                return;
+            }
             if(id>=PopupPages.SessionSliderIdBase&&id<PopupPages.SessionMuteIdBase&&!String.IsNullOrEmpty(control.SessionKey)){
                 if(SessionEndpointAvailable(control.EndpointId))owner.ToggleAppSessionMute(control.EndpointId,control.SessionKey,!control.SessionMuted);
                 return;
@@ -951,7 +971,7 @@ namespace AtkBatteryTray {
             visible.Append('|').Append(preferences.MouseAlias).Append('|').Append(preferences.HeadsetAlias).Append('|').Append(preferences.Theme).Append('|').Append(preferences.ThemeStyle).Append('|').Append(preferences.FontSize).Append('|').Append(preferences.TraySource).Append('|').Append(preferences.TrayDeviceId).Append('|').Append(preferences.LowBatteryNotifications).Append('|').Append(preferences.WarningThreshold).Append('|').Append(preferences.RememberReadings).Append('|').Append(preferences.ReducedMotion).Append('|').Append(preferences.BackgroundSeconds);
             visible.Append('|').Append(preferences.VolumeCollapsed).Append('|').Append(preferences.InlineAppVolume).Append('|').Append(preferences.HideMainPanelVolume);
             visible.Append('|').Append(preferences.PanelLayout);
-            visible.Append('|').Append(gridControlScroll);
+            visible.Append('|').Append(gridControlScroll).Append('|').Append(navigation.InlineAppScroll);
             visible.Append('|').Append(preferences.AutoCheckUpdates).Append('|').Append(preferences.ShowUpdateBadge).Append('|').Append(preferences.IncludeBetaUpdates).Append('|').Append(owner.UpdateStatus).Append('|').Append(owner.UpdateDotColor.ToArgb()).Append('|').Append(preferences.CheckFeedbackReplies).Append('|').Append(owner.FeedbackReplies.Store.Unread);
             visible.Append('|').Append(preferences.AutoDetectMoreDevices).Append('|').Append(preferences.DpiControlEnabled).Append('|').Append(owner.IsProbeToggleBusy).Append('|').Append(owner.IsFamilyOpBusy).Append('|').Append(owner.StoppedFamilyDeviceCount).Append('|').Append(owner.EnablingFamilyKey).Append('|').Append(updatedNotice);
             visible.Append('|').Append(preferences.TrayIconStyle);

@@ -36,12 +36,12 @@ namespace AtkBatteryTray {
         internal string SessionVolumePreviewKey;
         internal int SessionVolumePreviewValue=-1;
         internal int MaximumHeight;
-        internal int DeviceScroll;
+        internal int DeviceScroll,InlineAppScroll;
         internal string ReturnedFocusKey;
         internal string AudioDeviceKey,AudioDeviceName;
         readonly Stack<ReturnPoint> history=new Stack<ReturnPoint>();
         sealed class ReturnPoint {internal PopupPage Page;internal int Focus,Offset;internal string FocusKey,AudioDeviceKey,AudioDeviceName;}
-        internal void Reset(){history.Clear();Page=PopupPage.Main;Offset=0;VolumePreview=-1;SessionVolumePreviewKey=null;SessionVolumePreviewValue=-1;Notice="";DeviceScroll=0;ReturnedFocusKey=null;AudioDeviceKey=null;AudioDeviceName=null;}
+        internal void Reset(){history.Clear();Page=PopupPage.Main;Offset=0;VolumePreview=-1;SessionVolumePreviewKey=null;SessionVolumePreviewValue=-1;Notice="";DeviceScroll=0;InlineAppScroll=0;ReturnedFocusKey=null;AudioDeviceKey=null;AudioDeviceName=null;}
         internal void Go(PopupPage page,int focus,string stableFocus=null) {
             if(page==Page)return;
             history.Push(new ReturnPoint {Page=Page,Focus=focus,Offset=Offset,FocusKey=stableFocus,AudioDeviceKey=AudioDeviceKey,AudioDeviceName=AudioDeviceName});
@@ -56,6 +56,7 @@ namespace AtkBatteryTray {
 
     internal static class PopupPages {
         internal const int VolumeMixerEntryId=242,VolumeMixerRefreshId=243,SessionSliderIdBase=400,SessionMuteIdBase=500,SessionRouteIdBase=600,InputDeviceIdBase=700;
+        internal const int InlinePreviousId=244,InlineNextId=245,MaxSessionControls=64;
         internal const int ControlCenterEntryId=208,DesktopPlacementEntryId=209;
         internal const int DismissReaderNotice=263;
         internal static Color Foreground(bool dark){return ThemePalette.Current(dark).Foreground;}
@@ -481,8 +482,9 @@ namespace AtkBatteryTray {
                     ActionKey="session:volume:"+s.Key
                 });
             }
-            if(layout.InlineMoreRect.Height>0) {
-                rows.Add(new PopupControl {Id=VolumeMixerEntryId,Text=Localization.T("popup.mixer.more_apps","更多应用"),Rect=layout.InlineMoreRect,ActionKey="volume:mixer",Enabled=owner.AudioScopeDeviceId==null&&owner.AudioControlsAvailable});
+            if(layout.InlineMaximumScroll>0) {
+                rows.Add(new PopupControl {Id=InlinePreviousId,Text=Localization.T("popup.prev_page","上一页"),Rect=layout.InlinePageButton(false),Enabled=layout.InlineStart>0});
+                rows.Add(new PopupControl {Id=InlineNextId,Text=Localization.T("popup.next_page","下一页"),Rect=layout.InlinePageButton(true),Enabled=layout.InlineEnd<layout.InlineTotal});
             }
         }
         internal static float WirelessFooterWidth(WirelessLayout layout){return VisualDesign.FooterTextRight(layout.Paged);}

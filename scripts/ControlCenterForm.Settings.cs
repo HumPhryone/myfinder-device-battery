@@ -351,7 +351,7 @@ namespace AtkBatteryTray {
                     if (next) owner.RefreshAudioSessions();
                 });
             };
-            var inlineMixerRow = CreateSettingRow("在主面板常驻应用音量", "环形和条形主面板底部显示最多 2 个发声应用。点击「更多应用」可打开完整混音器。", inlineMixerToggle, true);
+            var inlineMixerRow = CreateSettingRow("在主面板常驻应用音量", "在环形和条形主面板直接调节发声应用的音量。空间不足时可在应用列表内滚动。", inlineMixerToggle, true);
             inlineMixerRow.Name = "AudioInlineMixerRow";
             audioRows.Add(inlineMixerRow);
 

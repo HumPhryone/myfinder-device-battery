@@ -1123,7 +1123,7 @@ static class VolumeMixerTests {
         string epSpk = "{0.0.0.00000000}.{inline-spk-001}";
         var s1 = new AudioAppSession { Key = "exe:c:\\music.exe", DisplayName = "网易云音乐", VolumePercent = 65, Muted = false, EndpointId = epSpk, SessionCount = 1 };
         var s2 = new AudioAppSession { Key = "exe:c:\\browser.exe", DisplayName = "Chrome", VolumePercent = 40, Muted = true, EndpointId = epSpk, SessionCount = 2 };
-        var s3 = new AudioAppSession { Key = "exe:c:\\game.exe", DisplayName = "Valorant", VolumePercent = 80, Muted = false, EndpointId = epSpk, SessionCount = 1 };
+        var s3 = new AudioAppSession { Key = "exe:c:\\game.exe", DisplayName = "金铲铲之战PC版", VolumePercent = 13, Muted = false, EndpointId = epSpk, SessionCount = 1 };
         var reading = new AudioReading {
             TimestampUtc = DateTime.UtcNow,
             SpeakerAvailable = true,
@@ -1147,32 +1147,53 @@ static class VolumeMixerTests {
 
                 DeviceSettings.UseTransientConfiguration(new AudioBindings { PanelLayout = "ring", RememberReadings = false, ReducedMotion = true });
                 var on3Layout = WirelessLayout.Build(ctx, 0, 560, false, 0, true);
-                Check(on3Layout.InlineApps && on3Layout.InlineRows.Count == 2 && on3Layout.InlineTotal == 3 && on3Layout.InlineMoreRect.Height > 0,
-                    "The default ring layout shows 2 active apps and a More Apps entry when 3 apps are active");
+                Check(on3Layout.InlineApps && on3Layout.InlineRows.Count == 3 && on3Layout.InlinePagerRect.IsEmpty,
+                    "All three active apps fit in the default ring main panel without paging");
                 var nav = new PopupNavigation();
                 var ctrls3 = PopupPages.Build(ctx, nav, false, on3Layout);
                 Check(ctrls3.Exists(delegate(PopupControl c) { return c.Id == PopupPages.VolumeMixerRefreshId; }), "inline section exposes Refresh button");
                 Check(ctrls3.Exists(delegate(PopupControl c) { return c.Id == PopupPages.SessionSliderIdBase && c.SessionKey == s1.Key; }), "inline section exposes first app slider");
                 Check(ctrls3.Exists(delegate(PopupControl c) { return c.Id == PopupPages.SessionMuteIdBase + 1 && c.SessionKey == s2.Key; }), "inline section exposes second app mute button");
-                Check(ctrls3.Exists(delegate(PopupControl c) { return c.Id == PopupPages.VolumeMixerEntryId && c.Text == "更多应用"; }), "inline section exposes More Apps button opening VolumeMixer");
+                var game = ctrls3.Find(delegate(PopupControl c) { return c.Slider && c.SessionKey == s3.Key; });
+                Check(game != null && game.SessionVolumePercent == 13 && game.EndpointId == epSpk, "the third app exposes its own volume and endpoint on the main panel");
+                var track = PopupPages.AppSessionTrack(game.Rect);
+                Check(PopupPages.Hit(ctrls3, new PointF(track.Right - 5, track.Top)).SessionKey == s3.Key, "the third app's track hits its volume control");
 
                 using (var bmp = new Bitmap(on3Layout.Size.Width, on3Layout.Size.Height, PixelFormat.Format32bppPArgb))
                 using (var g = Graphics.FromImage(bmp)) {
                     CompactRenderer.PaintWireless(g, ctx, on3Layout, true, new PanelFeedback { SessionVolumePreviewKey = s1.Key, SessionVolumePreviewValue = 72 }, 1f);
+                    bmp.Save(Path.Combine(outputDir, "main-panel-three-apps.png"), ImageFormat.Png);
                 }
 
-                // 2 active apps -> no More Apps row; 0 active apps -> empty state rect
+                int shortPanelHeight = (int)(on3Layout.Cards[0].Height+VisualDesign.DeviceGap+on3Layout.VolumeRect.Height
+                    +on3Layout.InlineAppsRect.Height+VisualDesign.MainFooterGap+VisualDesign.FooterHeight-WirelessLayout.InlineAppRowHeight+WirelessLayout.InlineAppPagerHeight);
+                if(on3Layout.ReaderNotice)shortPanelHeight+=WirelessLayout.ReaderNoticeHeight;
+                var shortLayout = WirelessLayout.Build(ctx, 0, shortPanelHeight, false, 0, true);
+                Check(shortLayout.Size.Height <= shortPanelHeight && shortLayout.InlineMaximumScroll > 0,
+                    "a short panel leaves space for the footer and keeps overflow inside the main panel (height "
+                    +shortLayout.Size.Height+"/"+shortPanelHeight+", rows "+shortLayout.InlineRows.Count+"/"+shortLayout.InlineTotal+")");
+                var shortControls = PopupPages.Build(ctx, nav, false, shortLayout);
+                Check(shortControls.Exists(delegate(PopupControl c) { return c.Id == PopupPages.InlineNextId && c.Enabled; }),
+                    "the overflow list can advance inside the main panel");
+                var lastLayout = WirelessLayout.Build(ctx, 0, shortPanelHeight, false, 0, true, shortLayout.InlineMaximumScroll);
+                var lastControls = PopupPages.Build(ctx, nav, false, lastLayout);
+                Check(lastLayout.InlineEnd == 3 && lastLayout.Size == shortLayout.Size
+                    && lastControls.Exists(delegate(PopupControl c) { return c.Slider && c.SessionKey == s3.Key; })
+                    && lastControls.Exists(delegate(PopupControl c) { return c.Id == PopupPages.InlinePreviousId && c.Enabled; }),
+                    "the last app is reachable without changing pages or moving the footer");
+
                 reading.AppSessions = new[] { s1, s2 };
-                var on2Layout = WirelessLayout.Build(ctx, 0, 560, false, 0, true);
-                Check(on2Layout.InlineApps && on2Layout.InlineRows.Count == 2 && on2Layout.InlineMoreRect.Height == 0,
-                    "2 active apps render cleanly without redundant More Apps row");
+                var on2Layout = WirelessLayout.Build(ctx, 0, 560, false, 0, true, lastLayout.InlineStart);
+                Check(on2Layout.InlineApps && on2Layout.InlineRows.Count == 2 && on2Layout.InlinePagerRect.IsEmpty && on2Layout.InlineStart == 0,
+                    "when the session list shrinks to fit, the scroll position resets and both apps are visible");
 
                 DeviceSettings.UseTransientConfiguration(new AudioBindings { PanelLayout = "bar", RememberReadings = false, ReducedMotion = true });
+                reading.AppSessions = new[] { s1, s2, s3 };
                 var barLayout = WirelessLayout.Build(ctx, 0, 560, false, 0, true);
                 var barControls = PopupPages.Build(ctx, nav, false, barLayout);
-                Check(barLayout.InlineApps && barLayout.InlineRows.Count == 2 && barLayout.InlineAppsRect.Top > barLayout.VolumeRect.Bottom
-                    && barControls.Exists(delegate(PopupControl c) { return c.Slider && c.SessionKey == s2.Key; }),
-                    "Bar layout exposes the app volume sliders in a separate card below system volume");
+                Check(barLayout.InlineApps && barLayout.InlineRows.Count == 3 && barLayout.InlineAppsRect.Top > barLayout.VolumeRect.Bottom
+                    && barControls.Exists(delegate(PopupControl c) { return c.Slider && c.SessionKey == s3.Key; }),
+                    "Bar layout exposes all three app volume sliders in a separate card below system volume");
                 using (var bmp = new Bitmap(barLayout.Size.Width, barLayout.Size.Height, PixelFormat.Format32bppPArgb))
                 using (var g = Graphics.FromImage(bmp)) {
                     CompactRenderer.PaintWireless(g, ctx, barLayout, true, new PanelFeedback(), 1f);
