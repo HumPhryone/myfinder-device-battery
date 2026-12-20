@@ -197,7 +197,6 @@ namespace AtkBatteryTray {
     }
     internal interface ITrayIcon:IDisposable {
         bool Update(TrayView view,string style,bool dark,int size);
-        void Recreate();
     }
     internal sealed class NativeTrayIcon:ITrayIcon {
         readonly NotifyIcon tray;readonly bool hostAllowed;
@@ -238,7 +237,6 @@ namespace AtkBatteryTray {
             if(safeTooltip!=lastTooltip){tray.Text=safeTooltip;lastTooltip=safeTooltip;}
             tray.Visible=hostAllowed&&userVisible&&icon!=null;return changed;
         }
-        public void Recreate(){if(disposed||tray==null)return;tray.Visible=false;tray.Visible=hostAllowed&&userVisible&&icon!=null;}
         public void Dispose(){
             if(disposed)return;
             disposed=true;
@@ -246,8 +244,7 @@ namespace AtkBatteryTray {
             finally{if(icon!=null){icon.Dispose();icon=null;}}
         }
     }
-    // Owns the original icon for its entire lifetime. Only changed IDs are created
-    // or disposed; Explorer recovery re-adds each existing instance to the shell.
+    // Owns the original icon for its entire lifetime. Only changed group IDs create or dispose icons.
     internal sealed class TrayIconSet:IDisposable {
         internal readonly ITrayIcon First;
         readonly Func<string,ITrayIcon> factory;
@@ -284,7 +281,6 @@ namespace AtkBatteryTray {
             foreach(var icon in extras.Values){var native=icon as NativeTrayIcon;if(native!=null)native.SetUserVisible(show);}
         }
         internal ITrayIcon For(string id){if(id==TrayConfiguration.FirstId)return First;ITrayIcon icon;return id!=null&&extras.TryGetValue(id,out icon)?icon:null;}
-        internal void RecreateAll(){if(disposed)return;if(First!=null)First.Recreate();foreach(var icon in extras.Values)if(icon!=null)icon.Recreate();}
         public void Dispose(){
             if(disposed)return;disposed=true;
             Exception firstError=null;

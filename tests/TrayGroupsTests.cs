@@ -120,7 +120,7 @@ static class TrayGroupsTests {
         view=TraySelection.Present(new List<WirelessCard>(),null,"游戏设备");Check(view.Battery.Percent==null&&view.Tooltip=="游戏设备：没有已连接的设备","empty icons remain present with the required message");
     }
     sealed class FakeIcon:ITrayIcon {
-        internal int Disposals,Recreations;public bool Update(TrayView view,string style,bool dark,int size){return false;}public void Recreate(){Recreations++;}public void Dispose(){Disposals++;}
+        internal int Disposals;public bool Update(TrayView view,string style,bool dark,int size){return false;}public void Dispose(){Disposals++;}
     }
     static void Lifecycle(){
         var first=new FakeIcon();var made=new Dictionary<string,FakeIcon>();int creations=0;
@@ -129,17 +129,23 @@ static class TrayGroupsTests {
         a.Name="改名";icons.Sync(new[]{b,a});Check(creations==2&&icons.First==first&&icons.For(a.Id)==second&&icons.For(b.Id)==third,"renaming and reordering preserve all icon instances");
         icons.Sync(new[]{b});Check(second.Disposals==1&&third.Disposals==0&&first.Disposals==0,"removing a group disposes only its icon");
         icons.Sync(new[]{b,new TrayGroup {Id="g4"}});Check(creations==3&&icons.For(b.Id)==third,"adding a group creates only its icon");
-        using(var window=new DeviceEventsWindow(delegate{},null,null,icons.RecreateAll)){
-            var message=Message.Create(window.Handle,DeviceEventsWindow.TaskbarCreated,IntPtr.Zero,IntPtr.Zero);typeof(DeviceEventsWindow).GetMethod("WndProc",Private).Invoke(window,new object[]{message});
+        using(var notify=new NotifyIcon()){
+            // Model a registered icon without adding a test icon to the actual desktop.
+            var registered=typeof(NotifyIcon).GetField("added",Private);
+            registered.SetValue(notify,true);
+            try{
+                var message=Message.Create(IntPtr.Zero,DeviceEventsWindow.TaskbarCreated,IntPtr.Zero,IntPtr.Zero);
+                typeof(NotifyIcon).GetMethod("WndProc",Private).Invoke(notify,new object[]{message});
+                Check(!(bool)registered.GetValue(notify)&&!notify.Visible,"the native NotifyIcon already handles Explorer's taskbar message");
+            }finally{registered.SetValue(notify,false);}
         }
-        Check(first.Recreations==1&&third.Recreations==1&&made["g4"].Recreations==1&&second.Recreations==0,"Explorer's taskbar message re-adds every surviving icon");
-        icons.Dispose();icons.Dispose();Check(first.Disposals==1&&third.Disposals==1&&made["g4"].Disposals==1,"exit disposes every icon exactly once");icons.RecreateAll();Check(first.Recreations==1,"disposed icons cannot reappear");
+        icons.Dispose();icons.Dispose();Check(first.Disposals==1&&third.Disposals==1&&made["g4"].Disposals==1,"exit disposes every icon exactly once");
         // Null/unknown lookup and null First/factory safety
         var nullSafe=new TrayIconSet(null,delegate(string id){return null;});
         nullSafe.Sync(new[]{new TrayGroup {Id="g9"}});
         Check(nullSafe.For(null)==null&&nullSafe.For("unknown")==null&&nullSafe.For("g9")==null&&nullSafe.For(TrayConfiguration.FirstId)==null,"TrayIconSet.For handles null, absent, and null-factory IDs without throwing");
-        nullSafe.RecreateAll();nullSafe.Dispose();
-        using(var nullNative=new NativeTrayIcon(null,true)){nullNative.SetUserVisible(false);Check(!nullNative.Update(new TrayView {Tooltip="ok"},"number",true,16),"NativeTrayIcon guards null NotifyIcon cleanly");nullNative.Recreate();}
+        nullSafe.Dispose();
+        using(var nullNative=new NativeTrayIcon(null,true)){nullNative.SetUserVisible(false);Check(!nullNative.Update(new TrayView {Tooltip="ok"},"number",true,16),"NativeTrayIcon guards null NotifyIcon cleanly");}
     }
     static object Field(object target,string name){return target.GetType().GetField(name,Private).GetValue(target);}
     static object Call(object target,string name,params object[] args){return target.GetType().GetMethod(name,Private|BindingFlags.Public).Invoke(target,args);}
@@ -532,7 +538,6 @@ static class TrayGroupsTests {
             native.Dispose();
             native.Dispose();
             native.SetUserVisible(false);
-            native.Recreate();
             Check(!native.Update(new TrayView {Battery=new BatteryView {Name="M",Percent=90,Fresh=true},Tooltip="after dispose",DeviceKind="mouse"},"number",true,16),"disposed NativeTrayIcon is idempotent and ignores subsequent calls");
         }
         var first=new FakeIcon();int creations=0;
@@ -616,7 +621,6 @@ static class TrayGroupsTests {
         internal bool ThrowOnDispose;
         internal int DisposeCount;
         public bool Update(TrayView view,string style,bool dark,int size){return false;}
-        public void Recreate(){}
         public void Dispose(){DisposeCount++;if(ThrowOnDispose)throw new InvalidOperationException("simulated dispose error");}
     }
     static void TrayIconsSanitizationAndLifecycleHardening(){

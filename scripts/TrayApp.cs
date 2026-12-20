@@ -1756,7 +1756,8 @@ namespace AtkBatteryTray {
                 delegate {if(!disposed&&!systemShuttingDown){ActivityTopologyChanged();deviceDebounce.Stop();deviceDebounce.Start();}},
                 HandleSystemAppearanceChanged,
                 delegate(bool locked){sessionLocked=locked;refresh.Interval=locked?Math.Max(300000,DeviceSettings.Current.BackgroundSeconds*1000):DeviceSettings.Current.BackgroundSeconds*1000;if(locked){activityTimer.Stop();if(details!=null&&!details.IsDisposed)details.CloseAnimated();}else if(!systemShuttingDown){deviceDebounce.Stop();deviceDebounce.Start();}},
-                delegate{if(!disposed){trayIcons.RecreateAll();if(taskbarOverlay!=null)taskbarOverlay.NotifyTaskbarRecreated();}},
+                // NotifyIcon handles TaskbarCreated on its own window. Re-adding it here can discard its tray position.
+                delegate{if(!disposed&&taskbarOverlay!=null)taskbarOverlay.NotifyTaskbarRecreated();},
                 HandleSessionEnding,HandleEndSession,HandleAudioHotkey,
                 delegate {if(!disposed&&!systemShuttingDown){HotplugTopologyChanged();hotplugDebounce.Stop();hotplugDebounce.Start();}});
             ApplyAudioHotkeys();
