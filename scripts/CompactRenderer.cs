@@ -1020,6 +1020,10 @@ namespace AtkBatteryTray {
                 g.Restore(saved);
             }
             if(layout.HasVolume)SystemVolume(g,layout.VolumeRect,owner.Audio,dark,feedback);
+            if(layout.InlineApps){
+                DrawPanelCard(g,layout.InlineAppsRect.Top,layout.InlineAppsRect.Height,dark,null);
+                InlineAppVolume(g,owner,layout,dark,feedback);
+            }
             WirelessFooter(g,owner,layout,dark,feedback);
         }
         static void DrawFooterCard(Graphics g,float top,bool dark,bool includeReaderNotice=false) {

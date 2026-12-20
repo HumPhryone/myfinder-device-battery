@@ -144,6 +144,7 @@ namespace AtkBatteryTray {
         internal GridLayout Grid;
         internal float VolumeTop;
         internal RectangleF VolumeRect {get{return HasVolume?new RectangleF(0,VolumeTop,VisualDesign.PanelWidth,VisualDesign.SystemVolumeHeightFor(VolumeCollapsed)):new RectangleF(0,VolumeTop,VisualDesign.PanelWidth,0f);}}
+        internal RectangleF InlineAppsRect {get{return new RectangleF(0,InlineAppsTop,VisualDesign.PanelWidth,InlineAppsBottom-InlineAppsTop);}}
         internal bool Paged {get{return Start>0||End<All.Count;}}
         internal Size Size {get{return new Size(VisualDesign.PanelWidth,(int)Footer+VisualDesign.FooterHeight+(ReaderNotice?ReaderNoticeHeight:0));}}
         internal const float InlineAppRowHeight=54f;
@@ -173,17 +174,18 @@ namespace AtkBatteryTray {
         }
         internal static bool CanShowInlineAppVolume(TrayContext owner) {
             var pref=DeviceSettings.Current;
-            return owner!=null&&pref!=null&&pref.InlineAppVolume&&owner.AudioControlsAvailable&&VisualDesign.RingLayout&&!VisualDesign.GridLayout;
+            return owner!=null&&pref!=null&&pref.InlineAppVolume&&!pref.HideMainPanelVolume&&owner.AudioControlsAvailable&&!VisualDesign.GridLayout;
         }
         internal static WirelessLayout Build(TrayContext owner,int offset,int maximumHeight,bool includeHidden=false,int controlOffset=0,bool includeInlineAppVolume=false) {
             var layout=new WirelessLayout();if(owner==null)return layout;
             var pref=DeviceSettings.Current??new AudioBindings();var now=owner.ClockNow;
             var wirelessDevices=owner.WirelessDevices??new WirelessDevice[0];
             layout.VolumeCollapsed=pref.VolumeCollapsed;layout.HasVolume=!pref.HideMainPanelVolume;string folded=null;
-            layout.InlineApps=includeInlineAppVolume&&CanShowInlineAppVolume(owner)&&layout.HasVolume;
+            layout.InlineApps=includeInlineAppVolume&&CanShowInlineAppVolume(owner);
             layout.InlineLoaded=owner.Audio!=null&&owner.Audio.AppSessionsLoaded;
             layout.InlineTotal=layout.InlineApps?InlineSessionTotal(owner):0;
-            float inlineReserve=layout.InlineApps?InlineAppSectionHeight(layout.InlineTotal):0f;
+            float inlineGap=layout.InlineApps&&!VisualDesign.RingLayout?VisualDesign.DeviceGap:0f;
+            float inlineReserve=layout.InlineApps?InlineAppSectionHeight(layout.InlineTotal)+inlineGap:0f;
             layout.ReaderNotice=owner.ReaderFailureVisible;
             if(layout.ReaderNotice)maximumHeight-=ReaderNoticeHeight;
             if(owner.NativeMousePresent){
@@ -263,7 +265,7 @@ namespace AtkBatteryTray {
             }
             layout.End=end;layout.VolumeTop=Math.Max(0,y-(!layout.HasVolume&&layout.Cards.Count>0?VisualDesign.DeviceGap:0));
             if(layout.InlineApps) {
-                layout.InlineAppsTop=layout.VolumeRect.Bottom;
+                layout.InlineAppsTop=layout.VolumeRect.Bottom+inlineGap;
                 layout.InlineAppsBottom=layout.InlineAppsTop+InlineAppSectionHeight(layout.InlineTotal);
                 layout.InlineHeaderRect=new RectangleF(8f,layout.InlineAppsTop+InlineAppPadding,VisualDesign.PanelWidth-16f,InlineAppHeaderHeight);
                 layout.InlineHeaderTextRect=new RectangleF(32f,layout.InlineHeaderRect.Y+3f,VisualDesign.PanelWidth-88f,InlineAppHeaderHeight-4f);

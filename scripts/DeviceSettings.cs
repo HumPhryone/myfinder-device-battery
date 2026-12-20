@@ -437,7 +437,7 @@ namespace AtkBattery {
         [DataMember(Order=66, EmitDefaultValue=false)] public Dictionary<string,int[]> DeviceCustomDpiStages = new Dictionary<string,int[]>();
         [DataMember(Order=67, EmitDefaultValue=false)] public Dictionary<string,string> AppAudioRoutes = new Dictionary<string,string>();
         [DataMember(Order=68)] public string BatteryEstimateMode = "daily";
-        [DataMember(Order=69, EmitDefaultValue=false)] public bool InlineAppVolume;
+        [DataMember(Order=69)] public bool InlineAppVolume = true;
         [DataMember(Order=70, EmitDefaultValue=false)] public string SupporterToken;
         [DataMember(Order=71, EmitDefaultValue=false)] public string SupporterBadgeStyle;
         [DataMember(Order=72, EmitDefaultValue=false)] public bool HideSupporterBadge;
@@ -469,7 +469,7 @@ namespace AtkBattery {
             GamepadVibrationAlert=new GamepadVibrationAlertSettings();LowBatterySoundAlert=new LowBatterySoundAlertSettings();
             DeviceCustomIcons=new Dictionary<string,string>();DeviceCustomCardImages=new Dictionary<string,string>();DeviceCustomCardImageFits=new Dictionary<string,string>();PinHoverCardOnClick=false;Language="zh-CN";
             DeviceCustomDpiStages=new Dictionary<string,int[]>();AppAudioRoutes=new Dictionary<string,string>();
-            BatteryEstimateMode="daily";InlineAppVolume=false;AlwaysShowAudioSwitchCard=false;HideMainPanelVolume=false;
+            BatteryEstimateMode="daily";InlineAppVolume=true;AlwaysShowAudioSwitchCard=false;HideMainPanelVolume=false;
             MouseAlias="ATK A9 Air+";HeadsetAlias="HyperX Cloud Alpha";BackgroundSeconds=60;
             DeviceAliases=new Dictionary<string,string>();
             HiddenDeviceIds=new List<string>();HiddenNoBatteryDeviceIds=new List<string>();DeviceOrder=new List<string>();AudioDeviceBindings=new Dictionary<string,AudioEndpointBindings>();

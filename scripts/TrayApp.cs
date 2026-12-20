@@ -378,7 +378,7 @@ namespace AtkBatteryTray {
             if(next!=gridControlScroll){ClearGridPointer();gridControlScroll=next;AccessibilityNotifyClients(AccessibleEvents.LocationChange,-1);}
             return PopupPages.FindStable(ControlsForPage(),control.StableKey);
         }
-        bool MainUsesDeviceLayout {get{return owner.UseWirelessLayout||VisualDesign.GridLayout;}}
+        bool MainUsesDeviceLayout {get{return owner.UseWirelessLayout||VisualDesign.GridLayout||WirelessLayout.CanShowInlineAppVolume(owner);}}
         List<PopupControl> ControlsForPage(){
             float workHeight=PanelWorkArea.Height/dpiScale;
             navigation.MaximumHeight=(int)workHeight-24;
@@ -403,7 +403,7 @@ namespace AtkBatteryTray {
         public void ShowPreferences(){OpenControlCenterAndClose(ControlCenterPage.Settings);}
         public void ShowVolumeMixer(){Go(PopupPage.VolumeMixer);owner.RefreshAudioSessions();}
         internal bool IsVolumeMixerOpen {get{return !IsDisposed&&navigation.Page==PopupPage.VolumeMixer;}}
-        internal bool IsInlineAppVolumeOpen {get{return !IsDisposed&&navigation.Page==PopupPage.Main&&owner.UseWirelessLayout&&WirelessLayout.CanShowInlineAppVolume(owner);}}
+        internal bool IsInlineAppVolumeOpen {get{return !IsDisposed&&Visible&&navigation.Page==PopupPage.Main&&WirelessLayout.CanShowInlineAppVolume(owner);}}
         internal bool IsDraggingSessionVolume {get{return !IsDisposed&&draggingSessionVolume;}}
         internal void ClearSessionPreview(){if(draggingSessionVolume)CancelPointerInteraction();else{navigation.SessionVolumePreviewKey=null;navigation.SessionVolumePreviewValue=-1;}}
         internal string CurrentPage {get{return navigation.Page.ToString();}}
@@ -729,16 +729,17 @@ namespace AtkBatteryTray {
                 using(var shape=Style.Round(layout.Grid.Controls,VisualDesign.MainCardRadius))mask.Union(shape);
                 using(var shape=Style.Round(new RectangleF(0,VisualDesign.FooterCardTop(layout.Footer),panelWidth,VisualDesign.FooterCardHeight+(layout.ReaderNotice?WirelessLayout.ReaderNoticeHeight:0)),VisualDesign.MainCardRadius))mask.Union(shape);
             }else if(navigation.Page==PopupPage.Main&&VisualDesign.RingLayout) {
-                var layout=owner.UseWirelessLayout?MainWireless():null;
+                var layout=MainUsesDeviceLayout?MainWireless():null;
                 float fallbackBottom=VisualDesign.MouseCardHeight(owner.Dpi)+VisualDesign.SecondCardStep*headsetProgress+(hideVol?0:(VisualDesign.DeviceGap+VisualDesign.CurrentSystemVolumeHeight));
                 float bottom=layout!=null?(layout.InlineApps?layout.InlineAppsBottom:layout.VolumeRect.Bottom):fallbackBottom;
                 using(var shape=Style.Round(new RectangleF(0,0,panelWidth,bottom),14))mask=new Region(shape);
                 bool notice=layout!=null&&layout.ReaderNotice;
                 float footerTop=layout!=null?layout.Footer:bottom+VisualDesign.MainFooterGap;
                 using(var shape=Style.Round(new RectangleF(0,VisualDesign.FooterCardTop(footerTop),panelWidth,VisualDesign.FooterCardHeight+(notice?WirelessLayout.ReaderNoticeHeight:0)),VisualDesign.MainCardRadius))mask.Union(shape);
-            }else if(navigation.Page==PopupPage.Main&&owner.UseWirelessLayout) {
+            }else if(navigation.Page==PopupPage.Main&&MainUsesDeviceLayout) {
                 mask=new Region();mask.MakeEmpty();var layout=MainWireless();foreach(var card in layout.Cards)using(var shape=Style.Round(new RectangleF(0,card.Top,panelWidth,card.Height),VisualDesign.MainCardRadius))mask.Union(shape);
                 if(layout.HasVolume)using(var shape=Style.Round(layout.VolumeRect,VisualDesign.MainCardRadius))mask.Union(shape);
+                if(layout.InlineApps)using(var shape=Style.Round(layout.InlineAppsRect,VisualDesign.MainCardRadius))mask.Union(shape);
                 using(var shape=Style.Round(new RectangleF(0,VisualDesign.FooterCardTop(layout.Footer),panelWidth,VisualDesign.FooterCardHeight+(layout.ReaderNotice?WirelessLayout.ReaderNoticeHeight:0)),VisualDesign.MainCardRadius))mask.Union(shape);
             }else{
             int mouse=VisualDesign.MouseCardHeight(owner.Dpi),headsetTop=mouse+8;

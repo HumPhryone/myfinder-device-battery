@@ -1110,12 +1110,14 @@ static class VolumeMixerTests {
     static void InlineMainPanelAppVolumeAndControls() {
         string cfgPath = Path.Combine(outputDir, "inline-app-volume-settings.json");
         var pref = new AudioBindings { BatteryEstimateMode = "active" };
-        Check(!pref.InlineAppVolume, "InlineAppVolume defaults to false so default tray popup stays compact");
-        pref.InlineAppVolume = true;
+        Check(pref.InlineAppVolume, "New settings show app volume in the main panel by default");
+        File.WriteAllText(cfgPath, "{\"SchemaVersion\":1,\"BatteryEstimateMode\":\"active\"}");
+        Check(DeviceSettings.LoadBindings(cfgPath).InlineAppVolume, "Settings without the inline app volume field use the enabled default");
+        pref.InlineAppVolume = false;
         DeviceSettings.SaveBindings(cfgPath, pref);
         var loaded = DeviceSettings.LoadBindings(cfgPath);
-        Check(loaded.InlineAppVolume && loaded.Clone().InlineAppVolume && loaded.BatteryEstimateMode == "active",
-            "InlineAppVolume round-trips and clones cleanly alongside Order=68 BatteryEstimateMode");
+        Check(!loaded.InlineAppVolume && !loaded.Clone().InlineAppVolume && loaded.BatteryEstimateMode == "active",
+            "Explicitly disabling inline app volume survives saving and reloading");
 
         var prev = DeviceSettings.Current;
         string epSpk = "{0.0.0.00000000}.{inline-spk-001}";
@@ -1143,10 +1145,10 @@ static class VolumeMixerTests {
                 var offLayout = WirelessLayout.Build(ctx, 0, 560, false, 0, true);
                 Check(!offLayout.InlineApps && offLayout.InlineRows.Count == 0, "InlineApps remains disabled when InlineAppVolume toggle is off");
 
-                DeviceSettings.UseTransientConfiguration(new AudioBindings { PanelLayout = "ring", InlineAppVolume = true, RememberReadings = false, ReducedMotion = true });
+                DeviceSettings.UseTransientConfiguration(new AudioBindings { PanelLayout = "ring", RememberReadings = false, ReducedMotion = true });
                 var on3Layout = WirelessLayout.Build(ctx, 0, 560, false, 0, true);
                 Check(on3Layout.InlineApps && on3Layout.InlineRows.Count == 2 && on3Layout.InlineTotal == 3 && on3Layout.InlineMoreRect.Height > 0,
-                    "Ring layout with InlineAppVolume=true shows 2 active apps and a More Apps entry when 3 apps are active");
+                    "The default ring layout shows 2 active apps and a More Apps entry when 3 apps are active");
                 var nav = new PopupNavigation();
                 var ctrls3 = PopupPages.Build(ctx, nav, false, on3Layout);
                 Check(ctrls3.Exists(delegate(PopupControl c) { return c.Id == PopupPages.VolumeMixerRefreshId; }), "inline section exposes Refresh button");
@@ -1165,6 +1167,18 @@ static class VolumeMixerTests {
                 Check(on2Layout.InlineApps && on2Layout.InlineRows.Count == 2 && on2Layout.InlineMoreRect.Height == 0,
                     "2 active apps render cleanly without redundant More Apps row");
 
+                DeviceSettings.UseTransientConfiguration(new AudioBindings { PanelLayout = "bar", RememberReadings = false, ReducedMotion = true });
+                var barLayout = WirelessLayout.Build(ctx, 0, 560, false, 0, true);
+                var barControls = PopupPages.Build(ctx, nav, false, barLayout);
+                Check(barLayout.InlineApps && barLayout.InlineRows.Count == 2 && barLayout.InlineAppsRect.Top > barLayout.VolumeRect.Bottom
+                    && barControls.Exists(delegate(PopupControl c) { return c.Slider && c.SessionKey == s2.Key; }),
+                    "Bar layout exposes the app volume sliders in a separate card below system volume");
+                using (var bmp = new Bitmap(barLayout.Size.Width, barLayout.Size.Height, PixelFormat.Format32bppPArgb))
+                using (var g = Graphics.FromImage(bmp)) {
+                    CompactRenderer.PaintWireless(g, ctx, barLayout, true, new PanelFeedback(), 1f);
+                }
+
+                DeviceSettings.UseTransientConfiguration(new AudioBindings { PanelLayout = "ring", RememberReadings = false, ReducedMotion = true });
                 reading.AppSessions = new AudioAppSession[0];
                 var on0Layout = WirelessLayout.Build(ctx, 0, 560, false, 0, true);
                 Check(on0Layout.InlineApps && on0Layout.InlineRows.Count == 0 && on0Layout.InlineEmptyRect.Height > 0,
@@ -1416,7 +1430,7 @@ static class VolumeMixerTests {
         Run("AudioBroker failure no-spin guard, output-switch session barrier, and cross-surface parity", BrokerFailureNoSpinAndCrossSurfaceParity);
         Run("Chinese-path AudioBroker UTF-8 stdin, SYSTEM path fallback, Plan A disambiguation, and live refresh", ChinesePathBrokerEncodingPathFallbackDisambiguationAndLiveRefresh);
         Run("#1984 per-app audio output routing (token codec, persistence, VolumeMixer pill & secondary endpoint control)", PerAppAudioRoutingEndToEnd);
-        Run("PR #2222 opt-in main panel inline app volume (layout, controls, painting, Grid guard & Control Center toggle)", InlineMainPanelAppVolumeAndControls);
+        Run("Main panel app volume defaults, settings persistence, ring and bar rendering, and grid guard", InlineMainPanelAppVolumeAndControls);
         Run("#2239 default audio input (microphone) switching across PopupPage.Audio, Broker IPC & Control Center", DefaultAudioInputSwitching2239);
         Run("AppSessionIconCache LRU GDI bitmap disposal and negative-cache TTL recovery", AppSessionIconCacheLruEvictionAndNegativeTtl);
         Run("AppAudioPolicy token sanitization, surrogate label clamp, and active render filter", AppAudioPolicySanitizationAndSurrogateSafety);
